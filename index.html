@@ -38,12 +38,12 @@
 
         let db = { appUsers: [], departments: [], schedules: [], files: [], keys: [], downloads: [] };
         let currentUser = { name: '', role: '', username: '', dept: '' };
-        let currentEditingId = null; let currentEditDeptId = null; let currentDlFile = null;
+        let currentEditingId = null; let currentEditDeptId = null; let currentDlFile = null; let currentEditKeyId = null;
 
         async function apiCall(action, data = {}) {
-            if (!APP_SCRIPT_URL || APP_SCRIPT_URL === '') {
+            if (!APP_SCRIPT_URL || APP_SCRIPT_URL === 'วาง_URL_APPS_SCRIPT_ที่นี่') {
                 showToast("ระบบยังไม่ได้เชื่อมต่อ Google Apps Script", "error");
-                return null;
+                throw new Error("Missing URL");
             }
             showLoader();
             try {
@@ -68,15 +68,42 @@
         }
 
         window.addEventListener('DOMContentLoaded', async () => {
+            // เช็ค Session จาก localStorage
+            const savedUser = localStorage.getItem('examSysSession');
+            if (savedUser) {
+                try {
+                    currentUser = JSON.parse(savedUser);
+                    document.getElementById('login-modal').classList.add('hidden', 'opacity-0');
+                    applyUserPermissions();
+                } catch(e) { localStorage.removeItem('examSysSession'); }
+            }
+
             if (APP_SCRIPT_URL && APP_SCRIPT_URL !== 'วาง_URL_APPS_SCRIPT_ที่นี่') {
                 try {
                     let data = await apiCall('init');
-                    if (data) { db = data; }
+                    if (data) { 
+                        db = data; 
+                        if(currentUser.username) {
+                            // ตรวจสอบว่า user ยังมีอยู่ในระบบหรือไม่
+                            const checkExists = db.appUsers.find(u => u.username === currentUser.username);
+                            if(checkExists) {
+                                switchView('dashboard');
+                            } else {
+                                logout();
+                            }
+                        }
+                    }
                 } catch (e) { console.error("Init Error", e); }
             }
             setTimeout(updateDeptDropdowns, 500);
             updateNotificationBadges();
         });
+
+        function applyUserPermissions() {
+            document.getElementById('display-username').textContent = `${currentUser.name} (${currentUser.role === 'admin' ? 'Admin' : 'ครู'})`;
+            document.querySelectorAll('.admin-only').forEach(el => el.classList.toggle('hidden', currentUser.role !== 'admin'));
+            document.querySelectorAll('.teacher-only').forEach(el => el.classList.toggle('hidden', currentUser.role !== 'teacher' && currentUser.role !== 'admin'));
+        }
 
         function showLoader() { document.getElementById('loader').classList.remove('hidden'); }
         function hideLoader() { document.getElementById('loader').classList.add('hidden'); }
@@ -101,8 +128,8 @@
     <div id="login-modal" class="fixed inset-0 bg-blue-950 z-[100] flex items-center justify-center p-4 backdrop-blur-md transition-opacity overflow-y-auto">
         <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden transform transition-all p-8 text-center fade-in my-8">
             <img src="https://img2.pic.in.th/SBW.png" alt="Logo" class="w-32 h-32 mx-auto mb-4 logo-img">
-            <h2 class="text-xl font-bold text-blue-900 mb-1 leading-snug">ระบบจัดการตรวจข้อสอบ<br>และรายงานผล</h2>
-            <p class="text-slate-500 text-xs mb-6">โรงเรียนสระบุรีวิทยาคม</p>
+            <h2 class="text-lg sm:text-xl font-bold text-blue-900 mb-1 whitespace-nowrap overflow-hidden text-ellipsis">ระบบจัดการตรวจข้อสอบและรายงานผล</h2>
+            <p class="text-slate-500 text-xs mb-6">ฝ่ายบริหารวิชาการ โรงเรียนสระบุรีวิทยาคม</p>
             
             <form onsubmit="handleLogin(event)" class="space-y-4 text-left">
                 <div>
@@ -141,6 +168,27 @@
                     <input type="password" id="confirm-password" required class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500">
                 </div>
                 <button type="submit" class="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-medium shadow-md transition">บันทึกรหัสผ่าน</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Edit Key Modal (Admin) -->
+    <div id="edit-key-modal" class="fixed inset-0 bg-blue-950 bg-opacity-50 z-[105] hidden flex items-center justify-center p-4 backdrop-blur-sm">
+        <div class="bg-white rounded-2xl shadow-xl w-full max-w-sm overflow-hidden transform transition-all fade-in">
+            <div class="px-6 py-4 bg-yellow-50 border-b border-yellow-100 flex justify-between items-center">
+                <h3 class="text-lg font-bold text-blue-900">แก้ไขข้อมูลเฉลย</h3>
+                <button onclick="closeEditKeyModal()" class="text-slate-400 hover:text-rose-500"><i class="fa-solid fa-xmark text-xl"></i></button>
+            </div>
+            <form onsubmit="handleSaveEditKey(event)" class="p-6 space-y-4">
+                <div>
+                    <label class="block text-sm font-medium text-slate-700 mb-1">จำนวนข้อสอบ (ข้อ)</label>
+                    <input type="number" id="edit-k-q" required class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-yellow-500">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-slate-700 mb-1">คะแนนเต็ม (คะแนน)</label>
+                    <input type="number" id="edit-k-s" required class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-yellow-500">
+                </div>
+                <button type="submit" class="w-full py-2.5 bg-yellow-500 hover:bg-yellow-600 text-blue-900 rounded-lg text-sm font-bold shadow-md transition">บันทึกการแก้ไข</button>
             </form>
         </div>
     </div>
@@ -208,7 +256,7 @@
     <div class="md:hidden fixed top-0 w-full bg-blue-900 text-white z-40 flex justify-between items-center p-3 shadow-md">
         <div class="flex items-center">
             <img src="https://img2.pic.in.th/SBW.png" alt="Logo" class="w-10 h-10 mr-2 logo-img">
-            <h1 class="font-bold text-sm">ระบบตรวจข้อสอบฯ</h1>
+            <h1 class="font-bold text-sm whitespace-nowrap overflow-hidden text-ellipsis max-w-[200px]">ระบบตรวจข้อสอบฯ</h1>
         </div>
         <button onclick="toggleMobileMenu()" class="text-2xl text-blue-100 hover:text-white focus:outline-none px-2"><i class="fa-solid fa-bars"></i></button>
     </div>
@@ -461,7 +509,7 @@
                         <div class="flex items-center"><i class="fa-solid fa-clipboard-list text-blue-600 mr-2 text-lg"></i><h3 class="font-bold text-blue-900">ตรวจสอบและอนุมัติการส่งเฉลย</h3></div>
                     </div>
                     <div class="p-6 bg-rose-50/50 border-b border-rose-100">
-                        <p class="text-sm text-rose-800 font-medium"><i class="fa-solid fa-circle-info mr-1"></i> ผู้ดูแลระบบต้องตรวจสอบว่าผู้ส่งข้อมูลตรงกับเจ้าของวิชาจริงหรือไม่ ก่อนกดยืนยันการอนุมัติ</p>
+                        <p class="text-sm text-rose-800 font-medium"><i class="fa-solid fa-circle-info mr-1"></i> สามารถตรวจสอบ กดแก้ไขจำนวนข้อ/คะแนน หรือลบข้อมูลการส่งวิชาที่ผิดพลาดได้ที่นี่</p>
                     </div>
                     <div class="overflow-x-auto w-full">
                         <table class="w-full text-left text-sm text-slate-600 whitespace-nowrap md:whitespace-normal">
@@ -727,19 +775,22 @@
 
         async function handleLogin(e) {
             e.preventDefault();
-            const user = document.getElementById('login-username').value.trim();
+            const user = document.getElementById('login-username').value.trim().toLowerCase();
             const pass = document.getElementById('login-password').value.trim();
             
-            const found = db.appUsers.find(u => u.username === user && u.password === pass);
+            // แก้ไขปัญหาเปรียบเทียบ string ที่อาจมีช่องว่างหรือการพิมพ์เล็ก/ใหญ่จาก Google sheet
+            const found = db.appUsers.find(u => 
+                String(u.username).trim().toLowerCase() === user && 
+                String(u.password).trim() === pass
+            );
+            
             if(!found) return showToast("ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง!", "error");
             
             currentUser = found;
-            document.getElementById('display-username').textContent = `${found.name} (${found.role === 'admin' ? 'Admin' : 'ครู'})`;
+            localStorage.setItem('examSysSession', JSON.stringify(found)); // บันทึก Session
+            applyUserPermissions();
+
             document.getElementById('login-modal').classList.add('hidden', 'opacity-0');
-            
-            document.querySelectorAll('.admin-only').forEach(el => el.classList.toggle('hidden', found.role !== 'admin'));
-            document.querySelectorAll('.teacher-only').forEach(el => el.classList.toggle('hidden', found.role !== 'teacher' && found.role !== 'admin'));
-            
             updateNotificationBadges();
             switchView('dashboard');
             showToast("เข้าสู่ระบบสำเร็จ ยินดีต้อนรับ", 'success');
@@ -747,6 +798,7 @@
 
         function logout() {
             currentUser = { name: '', role: '', username: '', dept: '' };
+            localStorage.removeItem('examSysSession'); // ลบ Session
             document.getElementById('login-username').value = '';
             document.getElementById('login-password').value = '';
             document.getElementById('login-modal').classList.remove('hidden', 'opacity-0');
@@ -779,6 +831,7 @@
                 let rec = { ...currentUser, password: p1 };
                 await apiCall('updateRecord', { sheet: 'appUsers', id: currentUser.id, record: rec });
                 currentUser.password = p1;
+                localStorage.setItem('examSysSession', JSON.stringify(currentUser)); // อัปเดต Session
                 const idx = db.appUsers.findIndex(u => u.id === currentUser.id);
                 if(idx > -1) db.appUsers[idx] = rec;
                 showToast("เปลี่ยนรหัสผ่านสำเร็จ!");
@@ -799,7 +852,7 @@
             const role = document.getElementById('add-t-role').value;
             const dept = (role === 'admin') ? '' : document.getElementById('add-t-dept').value;
             
-            if(db.appUsers.some(u => u.username === username)) return showToast("Username นี้มีในระบบแล้ว", "error");
+            if(db.appUsers.some(u => String(u.username).trim().toLowerCase() === username.toLowerCase())) return showToast("Username นี้มีในระบบแล้ว", "error");
             try {
                 let newRec = await apiCall('addRecord', { sheet: 'appUsers', record: { name, username, password, role, dept } });
                 if(newRec) db.appUsers.push(newRec);
@@ -823,7 +876,7 @@
                     const password = parts[2].trim();
                     const dept = (parts[3] || '').trim();
                     
-                    if(name && username && password && !db.appUsers.some(u => u.username === username)) {
+                    if(name && username && password && !db.appUsers.some(u => String(u.username).trim().toLowerCase() === username.toLowerCase())) {
                         try {
                             let r = await fetch(APP_SCRIPT_URL, { method: 'POST', body: JSON.stringify({ action: 'addRecord', data: { sheet: 'appUsers', record: { name, username, password, role: 'teacher', dept } } }) });
                             let result = await r.json();
@@ -1078,7 +1131,7 @@
             });
         }
 
-        // ----------------- ระบบอนุมัติเฉลย (Admin) -----------------
+        // ----------------- ระบบอนุมัติและแก้ไขเฉลย (Admin) -----------------
         function renderApproveKeys() {
             const tbody = document.getElementById('approve-table-body');
             tbody.innerHTML = '';
@@ -1104,8 +1157,8 @@
                 } else {
                     statusBadge = `<span class="px-2.5 py-1 bg-yellow-100 text-yellow-800 rounded border border-yellow-200 text-xs font-bold"><i class="fa-solid fa-hourglass-half mr-1"></i>รอตรวจสอบ</span>`;
                     actionBtn = `
-                        <button onclick="handleApproveKey('${k.id}', 'approved')" class="px-3 py-1 bg-emerald-500 hover:bg-emerald-600 text-white rounded text-xs font-bold mr-1">อนุมัติ</button>
-                        <button onclick="handleApproveKey('${k.id}', 'rejected')" class="px-3 py-1 bg-rose-500 hover:bg-rose-600 text-white rounded text-xs font-bold">ปฏิเสธ</button>
+                        <button onclick="handleApproveKey('${k.id}', 'approved')" class="px-2 py-1 bg-emerald-500 hover:bg-emerald-600 text-white rounded text-xs font-bold mr-1">อนุมัติ</button>
+                        <button onclick="handleApproveKey('${k.id}', 'rejected')" class="px-2 py-1 bg-rose-500 hover:bg-rose-600 text-white rounded text-xs font-bold mr-1">ปฏิเสธ</button>
                     `;
                 }
 
@@ -1115,7 +1168,11 @@
                     <td class="px-4 py-3"><div class="font-bold text-slate-700 text-sm">${k.sender}</div><div class="text-[10px] text-slate-400"><i class="fa-solid fa-phone"></i> ${k.phone}</div></td>
                     <td class="px-4 py-3 text-center"><a href="${k.signature}" target="_blank" class="text-blue-500 hover:underline text-xs"><i class="fa-solid fa-image"></i> ดูลายเซ็น</a></td>
                     <td class="px-4 py-3 text-center">${statusBadge}</td>
-                    <td class="px-4 py-3 text-center whitespace-nowrap">${actionBtn}</td>
+                    <td class="px-4 py-3 text-center whitespace-nowrap">
+                        ${actionBtn}
+                        <button onclick="openEditKeyModal('${k.id}')" class="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded text-xs font-bold border border-slate-200 mr-1" title="แก้ไขจำนวนข้อและคะแนน"><i class="fa-solid fa-pen"></i></button>
+                        <button onclick="deleteKeySubmission('${k.id}')" class="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-500 rounded text-xs font-bold border border-rose-200" title="ลบข้อมูลการส่งวิชานี้ทิ้ง"><i class="fa-solid fa-trash"></i></button>
+                    </td>
                 </tr>`;
             });
         }
@@ -1128,6 +1185,51 @@
                 renderApproveKeys();
                 updateNotificationBadges();
                 showToast(newStatus === 'approved' ? 'อนุมัติเรียบร้อยแล้ว' : 'ปฏิเสธการส่งเรียบร้อยแล้ว');
+            } catch(e) {}
+        }
+
+        function openEditKeyModal(id) {
+            const k = db.keys.find(x => x.id === id);
+            if(!k) return;
+            currentEditKeyId = id;
+            document.getElementById('edit-k-q').value = k.questions;
+            document.getElementById('edit-k-s').value = k.fullscore;
+            document.getElementById('edit-key-modal').classList.remove('hidden');
+        }
+
+        function closeEditKeyModal() { 
+            document.getElementById('edit-key-modal').classList.add('hidden'); 
+            currentEditKeyId = null; 
+        }
+
+        async function handleSaveEditKey(e) {
+            e.preventDefault();
+            const q = document.getElementById('edit-k-q').value;
+            const s = document.getElementById('edit-k-s').value;
+            try {
+                await apiCall('updateRecord', { sheet: 'keys', id: currentEditKeyId, record: { questions: q, fullscore: s } });
+                const idx = db.keys.findIndex(k => k.id === currentEditKeyId);
+                if(idx > -1) { 
+                    db.keys[idx].questions = q; 
+                    db.keys[idx].fullscore = s; 
+                }
+                renderApproveKeys(); 
+                renderGrading();
+                closeEditKeyModal();
+                showToast('อัปเดตข้อมูลสำเร็จ');
+            } catch(err) {}
+        }
+
+        async function deleteKeySubmission(id) {
+            if(!confirm('คุณแน่ใจหรือไม่ว่าต้องการ "ลบ" ข้อมูลการส่งเฉลยนี้?\n(หากลบแล้วครูจะต้องทำการส่งเฉลยเข้ามาใหม่)')) return;
+            try {
+                await apiCall('deleteRecord', { sheet: 'keys', id: id });
+                db.keys = db.keys.filter(k => k.id !== id);
+                renderApproveKeys(); 
+                renderGrading(); 
+                renderSchedule();
+                updateNotificationBadges();
+                showToast('ลบข้อมูลการส่งเฉลยเรียบร้อย');
             } catch(e) {}
         }
 
