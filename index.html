@@ -40,6 +40,38 @@
         let currentUser = { name: '', role: '', username: '', dept: '' };
         let currentEditingId = null; let currentEditDeptId = null; let currentDlFile = null; let currentEditKeyId = null;
 
+        // ฟังก์ชันแปลงรูปแบบวันที่ให้ตรงกับระบบ (YYYY-MM-DD) เพื่อแก้ปัญหา Formats ที่หลากหลายจาก Sheet
+        function normalizeDateStr(rawDate) {
+            if (!rawDate) return "";
+            let s = String(rawDate).trim();
+            
+            // 1. Format: ISO String (จาก Google Apps Script)
+            if (s.includes('T') && s.includes('Z')) {
+                let d = new Date(s);
+                if (!isNaN(d.getTime())) return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, '0') + "-" + String(d.getDate()).padStart(2, '0');
+            }
+            
+            // 2. Format: DD/MM/YYYY หรือ D/M/YYYY
+            if (s.includes('/')) {
+                let parts = s.split('/');
+                if (parts.length === 3) {
+                    let d = parts[0].padStart(2, '0');
+                    let m = parts[1].padStart(2, '0');
+                    let y = parts[2];
+                    if (y.length === 4) return `${y}-${m}-${d}`;
+                }
+            }
+            
+            // 3. Format: YYYY-MM-DD
+            if (s.match(/^\d{4}-\d{2}-\d{2}$/)) return s;
+            
+            // 4. Fallback (ลองใช้ Date parser ของ Browser)
+            let d = new Date(s);
+            if (!isNaN(d.getTime())) return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, '0') + "-" + String(d.getDate()).padStart(2, '0');
+            
+            return s;
+        }
+
         async function apiCall(action, data = {}) {
             if (!APP_SCRIPT_URL || APP_SCRIPT_URL === 'วาง_URL_APPS_SCRIPT_ที่นี่') {
                 throw new Error("Demo Mode");
@@ -67,7 +99,6 @@
             } catch (err) {
                 hideLoader();
                 console.warn(`API Fetch Warning (${action}):`, err.message);
-                // ข้ามการโชว์ Toast แดง ถ้าเป็นการดึงข้อมูลครั้งแรก (ระบบจะสลับไปใช้ Mock Data แทน)
                 if (action !== 'init') {
                     showToast("การเชื่อมต่อล้มเหลว กรุณาตรวจสอบ URL หรือสิทธิ์การเข้าถึง", "error");
                 }
@@ -76,7 +107,6 @@
         }
 
         window.addEventListener('DOMContentLoaded', async () => {
-            // ฟังก์ชันตั้งค่าข้อมูลจำลอง กรณีไม่ได้ใส่ URL
             function setMockData() {
                 db.appUsers = [
                     { id: 'local-admin', username: 'admin', password: 'password', name: 'ผู้ดูแลระบบ', role: 'admin', dept: '' }, 
@@ -87,7 +117,6 @@
                 setTimeout(updateDeptDropdowns, 500);
             }
 
-            // เช็ค Session จาก localStorage
             const savedUser = localStorage.getItem('examSysSession');
             if (savedUser) {
                 try {
@@ -103,8 +132,7 @@
                     if (data) { 
                         db = data; 
                         if(currentUser.username) {
-                            // ตรวจสอบว่า user ยังมีอยู่ในระบบหรือไม่
-                            const checkExists = db.appUsers.find(u => u.username === currentUser.username);
+                            const checkExists = db.appUsers.find(u => String(u.username).trim().toLowerCase() === String(currentUser.username).trim().toLowerCase());
                             if(checkExists) switchView('dashboard');
                             else logout();
                         }
@@ -140,7 +168,8 @@
     <!-- Login Modal -->
     <div id="login-modal" class="fixed inset-0 bg-blue-950 z-[100] flex items-center justify-center p-4 backdrop-blur-md transition-opacity overflow-y-auto">
         <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden transform transition-all p-8 text-center fade-in my-8">
-            <img src="https://img2.pic.in.th/SBW.png" alt="Logo" class="w-32 h-32 mx-auto mb-4 logo-img">
+            <!-- ใช้ Proxy เพื่อแก้ปัญหาถูก Block จากเว็บฝากรูป -->
+            <img src="https://wsrv.nl/?url=img2.pic.in.th/SBW.png" alt="Logo" class="w-32 h-32 mx-auto mb-4 logo-img" referrerpolicy="no-referrer">
             <h2 class="text-lg sm:text-xl font-bold text-blue-900 mb-1 whitespace-nowrap overflow-hidden text-ellipsis">ระบบจัดการตรวจข้อสอบและรายงานผล</h2>
             <p class="text-slate-500 text-xs mb-6">ฝ่ายบริหารวิชาการ โรงเรียนสระบุรีวิทยาคม</p>
             
@@ -210,7 +239,7 @@
     <!-- Sidebar -->
     <aside class="w-64 bg-blue-900 text-white flex flex-col hidden md:flex transition-all duration-300 z-10 relative border-r border-blue-800 shadow-xl shrink-0">
         <div class="p-5 flex flex-col items-center justify-center border-b border-blue-800 bg-blue-950/50">
-            <img src="https://img2.pic.in.th/SBW.png" alt="Logo" class="w-24 h-24 mb-3 logo-img">
+            <img src="https://wsrv.nl/?url=img2.pic.in.th/SBW.png" alt="Logo" class="w-24 h-24 mb-3 logo-img" referrerpolicy="no-referrer">
             <h1 class="text-sm font-bold tracking-wide text-white text-center leading-tight">ระบบจัดการตรวจข้อสอบ<br><span class="text-yellow-400">และรายงานผล</span></h1>
         </div>
         <nav class="flex-1 px-4 py-6 space-y-1.5 no-scrollbar overflow-y-auto">
@@ -269,7 +298,7 @@
 
     <div class="md:hidden fixed top-0 w-full bg-blue-900 text-white z-40 flex justify-between items-center p-3 shadow-md">
         <div class="flex items-center overflow-hidden">
-            <img src="https://img2.pic.in.th/SBW.png" alt="Logo" class="w-10 h-10 mr-2 logo-img shrink-0">
+            <img src="https://wsrv.nl/?url=img2.pic.in.th/SBW.png" alt="Logo" class="w-10 h-10 mr-2 logo-img shrink-0" referrerpolicy="no-referrer">
             <h1 class="font-bold text-sm whitespace-nowrap overflow-hidden text-ellipsis">ระบบตรวจข้อสอบฯ</h1>
         </div>
         <button onclick="toggleMobileMenu()" class="text-2xl text-blue-100 hover:text-white focus:outline-none px-2 shrink-0"><i class="fa-solid fa-bars"></i></button>
@@ -475,7 +504,7 @@
                             <div class="bg-white p-3 rounded-lg mb-4 text-xs text-slate-600 border border-slate-200">
                                 <p class="font-bold text-blue-900 mb-1">รูปแบบคอลัมน์ใน Excel (ก็อปปี้มาวางได้เลย):</p>
                                 <p class="font-mono bg-slate-100 px-2 py-1 rounded inline-block shadow-inner border border-slate-200">กลุ่มสาระฯ | ระดับชั้น | รหัสวิชา | ชื่อวิชา | วันที่สอบ(YYYY-MM-DD) | เวลาสอบ</p>
-                                <p class="text-[10px] text-rose-500 mt-1">* รูปแบบวันที่ต้องเป็น ปี-เดือน-วัน เท่านั้น เช่น 2026-07-20</p>
+                                <p class="text-[10px] text-rose-500 mt-1">* รูปแบบวันที่สามารถรองรับ 2026-09-14 หรือ 14/09/2026 ได้</p>
                             </div>
                             <textarea id="import-sch-text" rows="5" class="w-full border border-slate-300 rounded-lg p-3 text-sm focus:ring-2 focus:ring-yellow-500 outline-none mb-3 font-mono" placeholder="วิทยาศาสตร์และเทคโนโลยี&#9;ม.4&#9;ว31101&#9;ฟิสิกส์&#9;2026-07-20&#9;08:30 - 10:00"></textarea>
                             <div class="flex justify-end">
@@ -531,7 +560,7 @@
                 </div>
             </div>
 
-            <!-- VIEW: UPLOAD (Admin) -->
+            <!-- VIEW: UPLOAD (Admin) - อัปโหลด 3 ไฟล์พร้อมกัน -->
             <div id="view-upload" class="space-y-6 fade-in hidden admin-only">
                 <div class="max-w-4xl mx-auto bg-white rounded-xl shadow-sm border border-blue-100 overflow-hidden">
                     <div class="px-6 py-4 border-b border-blue-100 bg-blue-900 flex items-center justify-between">
@@ -546,19 +575,29 @@
                     
                     <form id="upload-form" onsubmit="handleUploadSubmit(event)" class="p-6 space-y-5">
                         
-                        <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-                            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-                                <label class="block text-sm font-bold text-blue-900 mb-2">1. ค้นหาและเลือกวิชา <span class="text-rose-500">*</span></label>
-                                <input type="text" id="upload-search" onkeyup="setupUploadForm()" placeholder="ค้นหารหัส หรือ ชื่อวิชา..." class="w-full px-4 py-2 mb-3 border border-slate-300 rounded-lg text-sm bg-slate-50 outline-none focus:ring-2 focus:ring-blue-500 transition">
-                                <select id="upload-exam-select" required onchange="updateUploadPathPreview()" class="w-full px-4 py-3 border border-blue-200 rounded-xl focus:ring-2 focus:ring-blue-500 text-sm bg-blue-50 outline-none shadow-sm text-blue-900 font-medium">
-                                    <option value="">-- กรุณาเลือกวิชา --</option>
-                                </select>
-                            </div>
-                            
-                            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-center">
-                                <label class="block text-sm font-bold text-blue-900 mb-2">2. อัปโหลดไฟล์ (PDF, Excel) <span class="text-rose-500">*</span></label>
-                                <input type="file" id="upload-file" required class="w-full px-3 py-3 border border-slate-300 rounded-xl text-sm file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-bold file:bg-blue-100 file:text-blue-700 hover:file:bg-blue-200 cursor-pointer outline-none bg-slate-50 shadow-sm transition">
-                                <p class="text-[11px] text-slate-500 mt-3"><i class="fa-solid fa-info-circle mr-1 text-blue-500"></i> รองรับ PDF, Excel (*หากนามสกุลซ้ำ จะเขียนทับไฟล์เดิมในวิชานั้น)</p>
+                        <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+                            <label class="block text-sm font-bold text-blue-900 mb-2">1. ค้นหาและเลือกวิชา <span class="text-rose-500">*</span></label>
+                            <input type="text" id="upload-search" onkeyup="setupUploadForm()" placeholder="ค้นหารหัส หรือ ชื่อวิชา..." class="w-full px-4 py-2 mb-3 border border-slate-300 rounded-lg text-sm bg-slate-50 outline-none focus:ring-2 focus:ring-blue-500 transition">
+                            <select id="upload-exam-select" required onchange="updateUploadPathPreview()" class="w-full px-4 py-3 border border-blue-200 rounded-xl focus:ring-2 focus:ring-blue-500 text-sm bg-blue-50 outline-none shadow-sm text-blue-900 font-medium">
+                                <option value="">-- กรุณาเลือกวิชา --</option>
+                            </select>
+                        </div>
+                        
+                        <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+                            <label class="block text-sm font-bold text-blue-900 mb-3">2. อัปโหลดไฟล์ (สามารถเลือกอัปโหลดพร้อมกันได้ 3 ไฟล์)</label>
+                            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                <div class="bg-rose-50 p-4 rounded-xl border border-rose-200">
+                                    <label class="block text-xs font-bold text-rose-900 mb-2"><i class="fa-solid fa-file-pdf text-rose-500 mr-1"></i> 1. ไฟล์ผลคะแนน (PDF)</label>
+                                    <input type="file" id="upload-score-pdf" accept=".pdf" class="w-full text-xs file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-rose-100 file:text-rose-700 hover:file:bg-rose-200 cursor-pointer outline-none">
+                                </div>
+                                <div class="bg-emerald-50 p-4 rounded-xl border border-emerald-200">
+                                    <label class="block text-xs font-bold text-emerald-900 mb-2"><i class="fa-solid fa-file-excel text-emerald-500 mr-1"></i> 2. ไฟล์ผลคะแนน (Excel)</label>
+                                    <input type="file" id="upload-score-excel" accept=".xls,.xlsx" class="w-full text-xs file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-emerald-100 file:text-emerald-700 hover:file:bg-emerald-200 cursor-pointer outline-none">
+                                </div>
+                                <div class="bg-purple-50 p-4 rounded-xl border border-purple-200">
+                                    <label class="block text-xs font-bold text-purple-900 mb-2"><i class="fa-solid fa-chart-pie text-purple-500 mr-1"></i> 3. วิเคราะห์ข้อสอบ (PDF)</label>
+                                    <input type="file" id="upload-analysis-pdf" accept=".pdf" class="w-full text-xs file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-purple-100 file:text-purple-700 hover:file:bg-purple-200 cursor-pointer outline-none">
+                                </div>
                             </div>
                         </div>
                         
@@ -1076,7 +1115,7 @@
             renderDepartments();
             const tbody = document.getElementById('settings-schedule-body');
             tbody.innerHTML = '';
-            [...db.schedules].sort((a,b) => new Date(a.date) - new Date(b.date)).forEach((s, idx) => {
+            [...db.schedules].sort((a,b) => new Date(normalizeDateStr(a.date)) - new Date(normalizeDateStr(b.date))).forEach((s, idx) => {
                 tbody.innerHTML += `<tr class="hover:bg-slate-50 border-b border-slate-100">
                     <td class="px-4 py-3 text-center font-bold text-slate-400">${idx + 1}</td>
                     <td class="px-4 py-3 text-xs font-bold text-blue-800">${s.year}<br>${s.term}</td>
@@ -1189,7 +1228,6 @@
                     el.innerHTML = '<option value="all">ทุกปีการศึกษา</option>';
                     years.forEach(y => el.innerHTML += `<option value="${y}">${y}</option>`);
                     
-                    // แก้ไข: กำหนดให้ค่าเริ่มต้นเป็น 'all' (ทุกปีการศึกษา) เพื่อแสดงข้อมูลทั้งหมด
                     if (cur === 'all' || years.includes(cur)) {
                         el.value = cur;
                     } else {
@@ -1233,6 +1271,7 @@
         function renderDashboard() {
             document.getElementById('stat-total').textContent = db.schedules.length;
             document.getElementById('stat-keys').textContent = db.keys.filter(k => k.status === 'approved').length;
+            // นับไฟล์ที่ไม่ซ้ำ type กันในแต่ละวิชา (เฉพาะที่ Unique) หรือนับทั้งหมดก็ได้
             document.getElementById('stat-files').textContent = db.files.length;
 
             const yFilter = document.getElementById('filter-year-dash').value;
@@ -1249,7 +1288,8 @@
             if(tFilter !== 'all') filtered = filtered.filter(s => s.term === tFilter);
             if(gFilter !== 'all') filtered = filtered.filter(s => s.grade === gFilter);
             if(dFilter !== 'all') filtered = filtered.filter(s => s.dept === dFilter);
-            if(dateFilter) filtered = filtered.filter(s => s.date === dateFilter);
+            // ใช้วิธีแปลง date ของทุกแถวเป็น YYYY-MM-DD เพื่อป้องกันบั๊ก Date Format
+            if(dateFilter) filtered = filtered.filter(s => normalizeDateStr(s.date) === dateFilter);
 
             filtered.forEach((s, idx) => {
                 const keyData = db.keys.find(k => k.scheduleId === s.id);
@@ -1295,7 +1335,7 @@
             if(yFilter !== 'all') filtered = filtered.filter(s => String(s.year) === String(yFilter));
             if(tFilter !== 'all') filtered = filtered.filter(s => String(s.term) === String(tFilter));
             if(gFilter && gFilter !== 'all') filtered = filtered.filter(s => s.grade === gFilter);
-            if(dFilter) filtered = filtered.filter(s => s.date === dFilter);
+            if(dFilter) filtered = filtered.filter(s => normalizeDateStr(s.date) === dFilter);
 
             filtered.forEach((s, idx) => {
                 const keyData = db.keys.find(k => k.scheduleId === s.id);
@@ -1427,13 +1467,17 @@
             let availableSchedules = db.schedules.filter(s => !submittedScheduleIds.includes(s.id));
             
             if (filterDate) {
-                availableSchedules = availableSchedules.filter(s => s.date === filterDate);
+                // กรองวิชาด้วย normalizeDateStr ป้องกันปัญหารูปแบบวันที่
+                availableSchedules = availableSchedules.filter(s => normalizeDateStr(s.date) === filterDate);
             }
             
             availableSchedules.forEach(s => sel.innerHTML += `<option value="${s.id}">[${s.date}] ${s.code} - ${s.name} (${s.grade})</option>`);
             
             if(availableSchedules.length === 0 && !filterDate) {
                  sel.innerHTML = '<option value="">-- ส่งเฉลยครบทุกวิชาแล้ว --</option>';
+                 sel.disabled = true;
+            } else if(availableSchedules.length === 0 && filterDate) {
+                 sel.innerHTML = '<option value="">-- ไม่พบรายวิชาที่สอบในวันที่เลือก --</option>';
                  sel.disabled = true;
             } else {
                  sel.disabled = false;
@@ -1484,7 +1528,7 @@
         }
 
         /* ----------------------------------------------------
-           ส่วน Admin: อัปโหลดไฟล์ (แก้ไขเพิ่ม Search Box)
+           ส่วน Admin: อัปโหลดไฟล์ (แบบ 3 ช่อง)
            ---------------------------------------------------- */
         function setupUploadForm() {
             const sel = document.getElementById('upload-exam-select');
@@ -1506,53 +1550,80 @@
             preview.innerHTML = `บันทึกไฟล์ลง Google Drive:<br><span class="text-white">/ผลการสอบ/ปีการศึกษา ${s.year}/${s.term}/${s.code}_${s.name}</span>`;
         }
 
+        // Helper Function สำหรับอ่านไฟล์เป็น Base64
+        function readFileAsBase64(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = e => resolve(e.target.result);
+                reader.onerror = e => reject(e);
+                reader.readAsDataURL(file);
+            });
+        }
+
         async function handleUploadSubmit(e) {
             e.preventDefault();
             const sid = document.getElementById('upload-exam-select').value; 
-            const fileInput = document.getElementById('upload-file');
-            if(!sid || !fileInput.files[0]) return;
+            if(!sid) return showToast("กรุณาเลือกวิชา", "error");
+
+            const fScorePdf = document.getElementById('upload-score-pdf').files[0];
+            const fScoreExcel = document.getElementById('upload-score-excel').files[0];
+            const fAnalysisPdf = document.getElementById('upload-analysis-pdf').files[0];
+
+            if(!fScorePdf && !fScoreExcel && !fAnalysisPdf) {
+                return showToast("กรุณาเลือกไฟล์อย่างน้อย 1 ไฟล์เพื่ออัปโหลด", "error");
+            }
+
             const s = db.schedules.find(x => x.id === sid); 
-            const file = fileInput.files[0];
-            
-            const reader = new FileReader();
-            reader.onload = async function(event) {
-                const base64Str = event.target.result;
-                const ext = file.name.split('.').pop().toLowerCase();
-                let typeKey = 'UNKNOWN'; let label = 'เอกสารแนบ';
-                
-                if (ext === 'pdf') {
-                    if(file.name.includes('วิเคราะห์')) { typeKey = 'ANALYSIS_PDF'; label = 'ไฟล์วิเคราะห์ข้อสอบ'; }
-                    else { typeKey = 'SCORE_PDF'; label = 'ไฟล์ผลคะแนน (PDF)'; }
-                }
-                else if (['xls', 'xlsx'].includes(ext)) { typeKey = 'SCORE_EXCEL'; label = 'ไฟล์ผลคะแนน (Excel)'; }
-                
-                const data = { 
-                    scheduleId: s.id, code: s.code, name: s.name, year: s.year, term: s.term, dept: s.dept, 
-                    fileName: file.name, size: (file.size / 1024 / 1024).toFixed(2) + ' MB', 
-                    fileType: typeKey, typeLabel: label,
-                    uploadedBy: currentUser.name, uploadDate: new Date().toLocaleString('th-TH'),
-                    fileBase64: base64Str, mimeType: file.type || 'application/octet-stream'
-                };
-                
-                showLoader();
-                try { 
-                    let res = await apiCall('uploadFile', data);
-                    if(res) {
-                        const existingIdx = db.files.findIndex(f => f.scheduleId === s.id && f.fileType === typeKey);
-                        if(existingIdx > -1) db.files[existingIdx] = res; 
-                        else db.files.push(res);
+            showLoader();
+
+            let successCount = 0;
+            let errorCount = 0;
+
+            // กำหนดรายการไฟล์ที่ต้องอัปโหลด
+            const uploadTasks = [
+                { file: fScorePdf, typeKey: 'SCORE_PDF', label: 'ไฟล์ผลคะแนน (PDF)' },
+                { file: fScoreExcel, typeKey: 'SCORE_EXCEL', label: 'ไฟล์ผลคะแนน (Excel)' },
+                { file: fAnalysisPdf, typeKey: 'ANALYSIS_PDF', label: 'ไฟล์วิเคราะห์ข้อสอบ' }
+            ];
+
+            // วนลูปอัปโหลดทีละไฟล์เพื่อป้องกันระบบตัดการเชื่อมต่อ
+            for (let task of uploadTasks) {
+                if (task.file) {
+                    try {
+                        const base64Str = await readFileAsBase64(task.file);
+                        const data = { 
+                            scheduleId: s.id, code: s.code, name: s.name, year: s.year, term: s.term, dept: s.dept, 
+                            fileName: task.file.name, size: (task.file.size / 1024 / 1024).toFixed(2) + ' MB', 
+                            fileType: task.typeKey, typeLabel: task.label,
+                            uploadedBy: currentUser.name, uploadDate: new Date().toLocaleString('th-TH'),
+                            fileBase64: base64Str, mimeType: task.file.type || 'application/octet-stream'
+                        };
+                        
+                        let res = await apiCall('uploadFile', data);
+                        if(res) {
+                            const existingIdx = db.files.findIndex(f => f.scheduleId === s.id && f.fileType === task.typeKey);
+                            if(existingIdx > -1) db.files[existingIdx] = res; 
+                            else db.files.push(res);
+                            successCount++;
+                        }
+                    } catch(err) {
+                        console.error("Upload Task Error:", err);
+                        errorCount++;
                     }
-                    document.getElementById('upload-form').reset(); 
-                    document.getElementById('upload-search').value = '';
-                    setupUploadForm(); 
-                    showToast(`อัปโหลดสำเร็จ!`); 
-                } catch(err) {
-                    showToast("เกิดข้อผิดพลาดในการอัปโหลด", "error");
-                } finally {
-                    hideLoader();
                 }
-            };
-            reader.readAsDataURL(file);
+            }
+
+            hideLoader();
+            
+            if (successCount > 0) {
+                document.getElementById('upload-form').reset(); 
+                document.getElementById('upload-search').value = '';
+                setupUploadForm(); 
+                showToast(`อัปโหลดสำเร็จ ${successCount} ไฟล์!`); 
+            }
+            if (errorCount > 0) {
+                showToast(`เกิดข้อผิดพลาดการอัปโหลด ${errorCount} ไฟล์`, "error");
+            }
         }
 
         /* ----------------------------------------------------
