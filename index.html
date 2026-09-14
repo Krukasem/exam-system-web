@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ระบบจัดการตรวจข้อสอบและรายงานผล</title>
-    <link href="./output.css" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     
@@ -42,15 +42,20 @@
 
         async function apiCall(action, data = {}) {
             if (!APP_SCRIPT_URL || APP_SCRIPT_URL === 'วาง_URL_APPS_SCRIPT_ที่นี่') {
-                showToast("ระบบยังไม่ได้เชื่อมต่อ Google Apps Script", "error");
-                throw new Error("Missing URL");
+                throw new Error("Demo Mode");
             }
             showLoader();
             try {
                 const response = await fetch(APP_SCRIPT_URL, {
                     method: 'POST',
-                    body: JSON.stringify({ action: action, data: data })
+                    body: JSON.stringify({ action: action, data: data }),
+                    redirect: 'follow'
                 });
+                
+                if (!response.ok) {
+                    throw new Error(`HTTP Error: ${response.status}`);
+                }
+                
                 const result = await response.json();
                 hideLoader();
                 if(result.status === 'success') {
@@ -61,13 +66,27 @@
                 }
             } catch (err) {
                 hideLoader();
-                console.error("API Error:", err);
-                showToast("การเชื่อมต่อฐานข้อมูลล้มเหลว", "error");
+                console.warn(`API Fetch Warning (${action}):`, err.message);
+                // ข้ามการโชว์ Toast แดง ถ้าเป็นการดึงข้อมูลครั้งแรก (ระบบจะสลับไปใช้ Mock Data แทน)
+                if (action !== 'init') {
+                    showToast("การเชื่อมต่อล้มเหลว กรุณาตรวจสอบ URL หรือสิทธิ์การเข้าถึง", "error");
+                }
                 throw err;
             }
         }
 
         window.addEventListener('DOMContentLoaded', async () => {
+            // ฟังก์ชันตั้งค่าข้อมูลจำลอง กรณีไม่ได้ใส่ URL
+            function setMockData() {
+                db.appUsers = [
+                    { id: 'local-admin', username: 'admin', password: 'password', name: 'ผู้ดูแลระบบ', role: 'admin', dept: '' }, 
+                    { id: 'teacher-1', username: 'teacher', password: 'password', name: 'คุณครูวิทยาศาสตร์', role: 'teacher', dept: 'วิทยาศาสตร์และเทคโนโลยี' }
+                ];
+                db.departments = [{id:'d1', name: 'วิทยาศาสตร์และเทคโนโลยี'}, {id:'d2', name: 'คณิตศาสตร์'}];
+                db.schedules = [{id:'s1', year:'2567', term:'2 / ปลายภาค', dept:'วิทยาศาสตร์และเทคโนโลยี', grade:'ม.4', code:'ว31101', name:'ฟิสิกส์', date:'2026-07-20', time:'08:30 - 10:00', duration:'90'}];
+                setTimeout(updateDeptDropdowns, 500);
+            }
+
             // เช็ค Session จาก localStorage
             const savedUser = localStorage.getItem('examSysSession');
             if (savedUser) {
@@ -86,16 +105,18 @@
                         if(currentUser.username) {
                             // ตรวจสอบว่า user ยังมีอยู่ในระบบหรือไม่
                             const checkExists = db.appUsers.find(u => u.username === currentUser.username);
-                            if(checkExists) {
-                                switchView('dashboard');
-                            } else {
-                                logout();
-                            }
+                            if(checkExists) switchView('dashboard');
+                            else logout();
                         }
                     }
-                } catch (e) { console.error("Init Error", e); }
-            }
-            setTimeout(updateDeptDropdowns, 500);
+                    setTimeout(updateDeptDropdowns, 500);
+                } catch (e) { 
+                    console.log("Switching to Mock Data due to connection error.");
+                    setMockData();
+                    showToast("ไม่สามารถเชื่อมต่อฐานข้อมูลได้ สลับสู่ระบบจำลอง (Demo)", "error", 4500);
+                }
+            } else { setMockData(); }
+            
             updateNotificationBadges();
         });
 
@@ -107,21 +128,13 @@
 
         function showLoader() { document.getElementById('loader').classList.remove('hidden'); }
         function hideLoader() { document.getElementById('loader').classList.add('hidden'); }
-        
-        // Helper แปลงไฟล์เป็น Base64
-        const toBase64 = file => new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.readAsDataURL(file);
-            reader.onload = () => resolve(reader.result);
-            reader.onerror = error => reject(error);
-        });
     </script>
 </head>
 <body class="text-slate-800 h-screen flex overflow-hidden relative">
 
     <div id="loader" class="fixed inset-0 bg-blue-900 bg-opacity-70 flex flex-col items-center justify-center hidden z-[9999]">
         <i class="fa-solid fa-circle-notch fa-spin text-5xl text-yellow-400 mb-4"></i>
-        <p class="text-white font-medium">กำลังประมวลผล...</p>
+        <p class="text-white font-medium">กำลังประมวลผลฐานข้อมูล...</p>
     </div>
 
     <!-- Login Modal -->
@@ -146,7 +159,8 @@
             </form>
             
             <div class="mt-8 pt-4 border-t border-slate-100 text-[10px] text-slate-400 font-medium">
-                พัฒนาโดย งานนวัตกรรมและเทคโนโลยี<br>ฝ่ายบริหารวิชาการ โรงเรียนสระบุรีวิทยาคม
+                *หากยังไม่มีข้อมูลในระบบ ทดลองใช้บัญชี <b>admin</b> / รหัสผ่าน <b>password</b><br>
+                พัฒนาโดย งานนวัตกรรมและเทคโนโลยี
             </div>
         </div>
     </div>
@@ -176,7 +190,7 @@
     <div id="edit-key-modal" class="fixed inset-0 bg-blue-950 bg-opacity-50 z-[105] hidden flex items-center justify-center p-4 backdrop-blur-sm">
         <div class="bg-white rounded-2xl shadow-xl w-full max-w-sm overflow-hidden transform transition-all fade-in">
             <div class="px-6 py-4 bg-yellow-50 border-b border-yellow-100 flex justify-between items-center">
-                <h3 class="text-lg font-bold text-blue-900">แก้ไขข้อมูลเฉลย</h3>
+                <h3 class="text-lg font-bold text-blue-900">แก้ไขข้อมูลการส่งเฉลย</h3>
                 <button onclick="closeEditKeyModal()" class="text-slate-400 hover:text-rose-500"><i class="fa-solid fa-xmark text-xl"></i></button>
             </div>
             <form onsubmit="handleSaveEditKey(event)" class="p-6 space-y-4">
@@ -201,17 +215,17 @@
         </div>
         <nav class="flex-1 px-4 py-6 space-y-1.5 no-scrollbar overflow-y-auto">
             <button onclick="switchView('dashboard')" id="nav-dashboard" class="nav-btn w-full flex items-center px-4 py-3 text-blue-100 hover:bg-blue-800 hover:text-white rounded-lg transition-colors">
-                <i class="fa-solid fa-chart-pie w-6 text-yellow-300"></i><span class="font-medium">แดชบอร์ด</span>
+                <i class="fa-solid fa-chart-pie w-6 text-yellow-300"></i><span class="font-medium">แดชบอร์ดติดตาม</span>
             </button>
             <button onclick="switchView('schedule')" id="nav-schedule" class="nav-btn w-full flex items-center px-4 py-3 text-blue-100 hover:bg-blue-800 hover:text-white rounded-lg transition-colors">
                 <i class="fa-solid fa-calendar-days w-6 text-yellow-300"></i><span class="font-medium">ตารางสอบทั้งหมด</span>
             </button>
-            <button onclick="switchView('submit-key')" id="nav-submit-key" class="nav-btn w-full flex items-center justify-between px-4 py-3 text-blue-100 hover:bg-blue-800 hover:text-white rounded-lg transition-colors teacher-only">
-                <div class="flex items-center"><i class="fa-solid fa-key w-6 text-yellow-300"></i><span class="font-medium">ส่งข้อมูลเฉลย</span></div>
+            <button onclick="switchView('submit-key')" id="nav-submit-key" class="nav-btn w-full flex items-center px-4 py-3 text-blue-100 hover:bg-blue-800 hover:text-white rounded-lg transition-colors teacher-only">
+                <i class="fa-solid fa-key w-6 text-yellow-300"></i><span class="font-medium">ส่งข้อมูลเฉลย</span>
             </button>
             
             <button onclick="switchView('download')" id="nav-download" class="nav-btn btn-download-highlight w-full flex items-center px-4 py-3 rounded-lg transition-all mt-6 mb-6 transform hover:scale-105">
-                <i class="fa-solid fa-cloud-arrow-down w-6 text-lg"></i><span class="font-bold text-sm">ดาวน์โหลดไฟล์สอบ</span>
+                <i class="fa-solid fa-cloud-arrow-down w-6 text-lg"></i><span class="font-bold text-sm">ดาวน์โหลดผลสอบ</span>
             </button>
             
             <button onclick="switchView('logs')" id="nav-logs" class="nav-btn w-full flex items-center px-4 py-3 text-blue-100 hover:bg-blue-800 hover:text-white rounded-lg transition-colors">
@@ -222,14 +236,14 @@
             <div class="admin-only pt-4 border-t border-blue-800 mt-4 hidden">
                 <p class="px-4 text-[10px] font-bold text-yellow-500 uppercase tracking-wider mb-2">ส่วนผู้ดูแลระบบ</p>
                 <button onclick="switchView('approve-keys')" id="nav-approve-keys" class="nav-btn w-full flex items-center justify-between px-4 py-3 text-blue-200 hover:bg-blue-800 hover:text-white rounded-lg transition-colors relative">
-                    <div class="flex items-center"><i class="fa-solid fa-clipboard-list w-6"></i><span class="font-medium">อนุมัติการส่งเฉลย</span></div>
+                    <div class="flex items-center"><i class="fa-solid fa-clipboard-list w-6"></i><span class="font-medium">ตรวจ/แก้ไข การส่งเฉลย</span></div>
                     <span id="badge-pending" class="hidden absolute right-3 bg-rose-500 text-white text-[10px] font-bold px-2 py-0.5 rounded-full">0</span>
                 </button>
                 <button onclick="switchView('upload')" id="nav-upload" class="nav-btn w-full flex items-center px-4 py-3 text-blue-200 hover:bg-blue-800 hover:text-white rounded-lg transition-colors mt-1">
-                    <i class="fa-solid fa-cloud-arrow-up w-6"></i><span class="font-medium">อัปโหลดไฟล์ (3 ประเภท)</span>
+                    <i class="fa-solid fa-cloud-arrow-up w-6"></i><span class="font-medium">อัปโหลดไฟล์ผลสอบ</span>
                 </button>
                 <button onclick="switchView('settings')" id="nav-settings" class="nav-btn w-full flex items-center px-4 py-3 text-blue-200 hover:bg-blue-800 hover:text-white rounded-lg transition-colors mt-1">
-                    <i class="fa-solid fa-gear w-6"></i><span class="font-medium">ตั้งค่าตารางสอบ</span>
+                    <i class="fa-solid fa-gear w-6"></i><span class="font-medium">จัดการตารางสอบ</span>
                 </button>
                 <button onclick="switchView('users')" id="nav-users" class="nav-btn w-full flex items-center px-4 py-3 text-blue-200 hover:bg-blue-800 hover:text-white rounded-lg transition-colors mt-1">
                     <i class="fa-solid fa-users w-6"></i><span class="font-medium">จัดการข้อมูลครู</span>
@@ -254,18 +268,18 @@
     </aside>
 
     <div class="md:hidden fixed top-0 w-full bg-blue-900 text-white z-40 flex justify-between items-center p-3 shadow-md">
-        <div class="flex items-center">
-            <img src="https://img2.pic.in.th/SBW.png" alt="Logo" class="w-10 h-10 mr-2 logo-img">
-            <h1 class="font-bold text-sm whitespace-nowrap overflow-hidden text-ellipsis max-w-[200px]">ระบบตรวจข้อสอบฯ</h1>
+        <div class="flex items-center overflow-hidden">
+            <img src="https://img2.pic.in.th/SBW.png" alt="Logo" class="w-10 h-10 mr-2 logo-img shrink-0">
+            <h1 class="font-bold text-sm whitespace-nowrap overflow-hidden text-ellipsis">ระบบตรวจข้อสอบฯ</h1>
         </div>
-        <button onclick="toggleMobileMenu()" class="text-2xl text-blue-100 hover:text-white focus:outline-none px-2"><i class="fa-solid fa-bars"></i></button>
+        <button onclick="toggleMobileMenu()" class="text-2xl text-blue-100 hover:text-white focus:outline-none px-2 shrink-0"><i class="fa-solid fa-bars"></i></button>
     </div>
 
     <!-- Main Content Area -->
-    <main class="flex-1 flex flex-col h-screen overflow-hidden bg-[#f0f7ff] pt-14 md:pt-0">
+    <main class="flex-1 flex flex-col h-screen overflow-hidden bg-[#f0f7ff] pt-16 md:pt-0">
         
         <header class="bg-white shadow-sm border-b border-blue-100 px-6 py-4 flex justify-between items-center hidden md:flex z-0">
-            <h2 id="page-title" class="text-2xl font-bold text-blue-900">แดชบอร์ด</h2>
+            <h2 id="page-title" class="text-2xl font-bold text-blue-900">แดชบอร์ดติดตาม</h2>
             <div class="flex items-center space-x-4">
                 <span class="text-xs font-semibold text-slate-500 bg-blue-50 px-3 py-1.5 rounded-lg border border-blue-100 flex items-center"><i class="fa-brands fa-google-drive text-blue-600 mr-2 text-sm"></i>Drive Sync: ON</span>
             </div>
@@ -281,23 +295,21 @@
                         <div class="h-12 w-12 bg-blue-100 rounded-full flex items-center justify-center text-blue-600 text-xl shadow-inner"><i class="fa-solid fa-book"></i></div>
                     </div>
                     <div class="bg-white rounded-xl shadow-sm p-6 border-l-4 border-yellow-500 flex items-center justify-between">
-                        <div><p class="text-sm text-slate-500 font-medium">อนุมัติเฉลยแล้ว</p><h3 class="text-3xl font-bold text-yellow-600 mt-1" id="stat-keys">0</h3></div>
+                        <div><p class="text-sm text-slate-500 font-medium">ส่งเฉลยแล้ว</p><h3 class="text-3xl font-bold text-yellow-600 mt-1" id="stat-keys">0</h3></div>
                         <div class="h-12 w-12 bg-yellow-100 rounded-full flex items-center justify-center text-yellow-600 text-xl shadow-inner"><i class="fa-solid fa-key"></i></div>
                     </div>
                     <div class="bg-white rounded-xl shadow-sm p-6 border-l-4 border-emerald-500 flex items-center justify-between">
-                        <div><p class="text-sm text-slate-500 font-medium">ไฟล์เอกสารทั้งหมด</p><h3 class="text-3xl font-bold text-emerald-600 mt-1" id="stat-files">0</h3></div>
+                        <div><p class="text-sm text-slate-500 font-medium">ไฟล์ผลสอบพร้อมโหลด</p><h3 class="text-3xl font-bold text-emerald-600 mt-1" id="stat-files">0</h3></div>
                         <div class="h-12 w-12 bg-emerald-100 rounded-full flex items-center justify-center text-emerald-600 text-xl shadow-inner"><i class="fa-solid fa-file-pdf"></i></div>
                     </div>
                 </div>
 
                 <div class="bg-white rounded-xl shadow-sm border border-blue-100 overflow-hidden">
                     <div class="px-6 py-4 border-b border-blue-100 flex flex-col xl:flex-row justify-between xl:items-center bg-blue-50 gap-3">
-                        <h3 class="font-bold text-blue-900"><i class="fa-solid fa-chart-line text-blue-500 mr-2"></i> สถานะข้อสอบประจำวัน/ภาคเรียน</h3>
+                        <h3 class="font-bold text-blue-900"><i class="fa-solid fa-chart-line text-blue-500 mr-2"></i> สถานะข้อสอบประจำวัน</h3>
                         <div class="flex flex-wrap gap-2">
                             <select id="filter-year-dash" onchange="renderDashboard()" class="text-sm border-blue-200 border rounded-lg px-3 py-1.5 focus:ring-blue-500 outline-none text-blue-800 bg-white shadow-sm"><option value="all">ทุกปีการศึกษา</option></select>
-                            <select id="filter-term-dash" onchange="renderDashboard()" class="text-sm border-blue-200 border rounded-lg px-3 py-1.5 focus:ring-blue-500 outline-none text-blue-800 bg-white shadow-sm">
-                                <option value="all">ทุกภาคเรียน</option><option value="กลางภาค">กลางภาค</option><option value="ปลายภาค">ปลายภาค</option>
-                            </select>
+                            <select id="filter-term-dash" onchange="renderDashboard()" class="text-sm border-blue-200 border rounded-lg px-3 py-1.5 focus:ring-blue-500 outline-none text-blue-800 bg-white shadow-sm"><option value="all">ทุกภาคเรียน</option></select>
                             <input type="date" id="filter-date" onchange="renderDashboard()" class="text-sm border-blue-200 border rounded-lg px-3 py-1.5 focus:ring-blue-500 outline-none text-blue-800 bg-white shadow-sm" title="กรองด้วยวันที่สอบ">
                             <select id="filter-grade" onchange="renderDashboard()" class="text-sm border-blue-200 border rounded-lg px-3 py-1.5 focus:ring-blue-500 outline-none text-blue-800 bg-white shadow-sm"><option value="all">ทุกระดับชั้น</option></select>
                             <select id="filter-dept" onchange="renderDashboard()" class="text-sm border-blue-200 border rounded-lg px-3 py-1.5 focus:ring-blue-500 outline-none text-blue-800 bg-white shadow-sm"><option value="all">ทุกกลุ่มสาระฯ</option></select>
@@ -307,12 +319,12 @@
                         <table class="w-full text-left text-sm text-slate-600 whitespace-nowrap md:whitespace-normal">
                             <thead class="bg-blue-50 text-blue-800 uppercase text-xs border-b border-blue-100">
                                 <tr>
-                                    <th class="px-4 py-3 font-bold text-center w-12">ลำดับ</th>
+                                    <th class="px-6 py-3 font-bold text-center w-16">ลำดับ</th>
                                     <th class="px-6 py-3 font-bold">รหัส - ชื่อวิชา</th>
-                                    <th class="px-6 py-3 font-bold text-center">ปี/ภาคเรียน</th>
+                                    <th class="px-6 py-3 font-bold text-center">ปี / เทอม</th>
                                     <th class="px-6 py-3 font-bold">กลุ่มสาระฯ (ชั้น)</th>
-                                    <th class="px-6 py-3 font-bold text-center">การส่งเฉลย</th>
-                                    <th class="px-6 py-3 font-bold text-center">ไฟล์ที่ระบบมี</th>
+                                    <th class="px-6 py-3 font-bold text-center">สถานะการส่งเฉลย</th>
+                                    <th class="px-6 py-3 font-bold text-center">สถานะไฟล์ผลสอบ</th>
                                 </tr>
                             </thead>
                             <tbody id="dash-table-body" class="divide-y divide-blue-50 bg-white"></tbody>
@@ -352,11 +364,13 @@
                         </div>
                         <div class="p-6">
                             <div class="bg-yellow-100/50 p-3 rounded-lg mb-4 text-xs text-yellow-800 border border-yellow-200">
-                                <p class="font-bold mb-1">รูปแบบ (1 บรรทัดต่อ 1 คน):</p>
-                                <p class="font-mono bg-white px-2 py-1 rounded inline-block mt-1 shadow-sm border border-yellow-100">ชื่อ-นามสกุล,Username,Password,กลุ่มสาระฯ</p>
+                                <p class="font-bold mb-1">รูปแบบ (ก็อปปี้จาก Excel มาวางได้เลย):</p>
+                                <p class="font-mono bg-white px-2 py-1 rounded inline-block mt-1 shadow-sm border border-yellow-100">ชื่อ-นามสกุล | Username | Password | กลุ่มสาระฯ</p>
                             </div>
-                            <textarea id="import-teachers-text" rows="5" class="w-full border border-slate-300 rounded-lg p-3 text-sm focus:ring-2 focus:ring-yellow-500 outline-none mb-3" placeholder="ตัวอย่าง:&#10;สมชาย ใจดี,somchai,1234,วิทยาศาสตร์และเทคโนโลยี&#10;สมหญิง งามตา,somying,5678,คณิตศาสตร์"></textarea>
-                            <button onclick="handleImportTeachers()" class="w-full py-2.5 bg-yellow-500 hover:bg-yellow-600 text-blue-900 rounded-lg text-sm font-bold shadow-sm transition">เริ่มนำเข้าข้อมูล</button>
+                            <textarea id="import-teachers-text" rows="5" class="w-full border border-slate-300 rounded-lg p-3 text-sm focus:ring-2 focus:ring-yellow-500 outline-none mb-3" placeholder="ตัวอย่าง:&#10;สมชาย ใจดี	somchai	1234	วิทยาศาสตร์และเทคโนโลยี"></textarea>
+                            <button onclick="handleImportTeachers()" class="w-full py-2.5 bg-yellow-500 hover:bg-yellow-600 text-blue-900 rounded-lg text-sm font-bold shadow-sm transition flex justify-center items-center">
+                                <i class="fa-solid fa-cloud-arrow-up mr-2"></i> เริ่มนำเข้าข้อมูล
+                            </button>
                         </div>
                     </div>
                 </div>
@@ -367,7 +381,7 @@
                         <table class="w-full text-left text-sm text-slate-600 whitespace-nowrap md:whitespace-normal">
                             <thead class="bg-blue-50 text-blue-800 uppercase text-xs border-b border-blue-100">
                                 <tr>
-                                    <th class="px-4 py-3 text-center w-12">ลำดับ</th>
+                                    <th class="px-6 py-3 text-center w-16">ลำดับ</th>
                                     <th class="px-6 py-3">ชื่อ-นามสกุล</th>
                                     <th class="px-6 py-3">Username</th>
                                     <th class="px-6 py-3">สิทธิ์ (กลุ่มสาระ)</th>
@@ -401,36 +415,75 @@
 
                 <div class="bg-white rounded-xl shadow-sm border border-blue-100 overflow-hidden">
                     <div class="px-6 py-4 border-b border-blue-100 bg-blue-50 flex flex-col md:flex-row md:items-center justify-between gap-2">
-                        <div class="flex items-center"><i class="fa-solid fa-gear text-blue-600 mr-2 text-lg"></i><h3 class="font-bold text-blue-900">จัดการตารางสอบ</h3></div>
+                        <div class="flex items-center"><i class="fa-solid fa-gear text-blue-600 mr-2 text-lg"></i><h3 class="font-bold text-blue-900">จัดการตารางสอบ (รายวิชา)</h3></div>
                     </div>
                     <div class="p-6">
+                        
+                        <!-- Single Entry Form -->
                         <form id="setting-form" onsubmit="handleSaveSchedule(event)" class="bg-blue-50/50 p-5 rounded-xl border border-blue-100 shadow-sm mb-6 relative">
                             <input type="hidden" id="edit-id">
-                            <h4 id="form-title" class="text-sm font-bold text-blue-900 mb-4 pb-2 border-b border-blue-100"><i class="fa-solid fa-plus-circle text-blue-500 mr-1"></i> เพิ่มรายวิชาใหม่</h4>
+                            <h4 id="form-title" class="text-sm font-bold text-blue-900 mb-4 pb-2 border-b border-blue-100"><i class="fa-solid fa-plus-circle text-blue-500 mr-1"></i> เพิ่มรายวิชาทีละ 1 รายการ</h4>
                             
                             <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-4">
-                                <div><label class="block text-xs font-medium text-slate-600 mb-1">ปีการศึกษา <span class="text-rose-500">*</span></label><input type="text" id="set-year" required class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"></div>
-                                <div><label class="block text-xs font-medium text-slate-600 mb-1">ภาคเรียน <span class="text-rose-500">*</span></label>
-                                    <select id="set-term" required class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:ring-2 focus:ring-blue-500 outline-none"><option value="กลางภาค">กลางภาค</option><option value="ปลายภาค">ปลายภาค</option></select>
+                                <div><label class="block text-xs font-medium text-slate-600 mb-1">ปีการศึกษา <span class="text-rose-500">*</span></label><input type="text" id="set-year" required class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none" placeholder="เช่น 2569"></div>
+                                <div><label class="block text-xs font-medium text-slate-600 mb-1">เทอม/ประเภทสอบ <span class="text-rose-500">*</span></label>
+                                    <select id="set-term" required class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:ring-2 focus:ring-blue-500 outline-none">
+                                        <option value="1 / กลางภาค">1 / กลางภาค</option>
+                                        <option value="1 / ปลายภาค">1 / ปลายภาค</option>
+                                        <option value="2 / กลางภาค">2 / กลางภาค</option>
+                                        <option value="2 / ปลายภาค">2 / ปลายภาค</option>
+                                    </select>
                                 </div>
                                 <div><label class="block text-xs font-medium text-slate-600 mb-1">กลุ่มสาระฯ <span class="text-rose-500">*</span></label><select id="set-dept" required class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:ring-2 focus:ring-blue-500 outline-none"></select></div>
-                                <div><label class="block text-xs font-medium text-slate-600 mb-1">ระดับชั้น <span class="text-rose-500">*</span></label><input type="text" id="set-grade" required class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"></div>
+                                <div><label class="block text-xs font-medium text-slate-600 mb-1">ระดับชั้น <span class="text-rose-500">*</span></label><input type="text" id="set-grade" required class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none" placeholder="เช่น ม.4"></div>
                             </div>
 
                             <div class="grid grid-cols-1 md:grid-cols-5 gap-4 mb-5">
-                                <div><label class="block text-xs font-medium text-slate-600 mb-1">รหัสวิชา <span class="text-rose-500">*</span></label><input type="text" id="set-code" required class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"></div>
-                                <div class="md:col-span-2"><label class="block text-xs font-medium text-slate-600 mb-1">ชื่อวิชา <span class="text-rose-500">*</span></label><input type="text" id="set-name" required class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"></div>
+                                <div><label class="block text-xs font-medium text-slate-600 mb-1">รหัสวิชา <span class="text-rose-500">*</span></label><input type="text" id="set-code" required class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none" placeholder="เช่น ว30101"></div>
+                                <div class="md:col-span-2"><label class="block text-xs font-medium text-slate-600 mb-1">ชื่อวิชา <span class="text-rose-500">*</span></label><input type="text" id="set-name" required class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none" placeholder="เช่น ฟิสิกส์"></div>
                                 <div><label class="block text-xs font-medium text-slate-600 mb-1">วันที่สอบ <span class="text-rose-500">*</span></label><input type="date" id="set-date" required class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"></div>
-                                <div><label class="block text-xs font-medium text-slate-600 mb-1">เวลาที่สอบ <span class="text-rose-500">*</span></label><input type="text" id="set-time" required class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"></div>
+                                <div><label class="block text-xs font-medium text-slate-600 mb-1">เวลาที่สอบ <span class="text-rose-500">*</span></label><input type="text" id="set-time" required class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none" placeholder="เช่น 08:30 - 10:00"></div>
                             </div>
 
                             <div class="flex justify-end space-x-3">
                                 <button type="button" onclick="resetSettingForm()" class="px-4 py-2 bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 rounded-lg text-sm font-medium transition">ล้างค่า</button>
                                 <button type="submit" id="btn-save-schedule" class="px-6 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-bold shadow-sm transition flex items-center">
-                                    <i class="fa-solid fa-save mr-2"></i> บันทึกตารางสอบ
+                                    <i class="fa-solid fa-save mr-2"></i> บันทึกข้อมูล
                                 </button>
                             </div>
                         </form>
+
+                        <!-- Bulk Import Schedule Form -->
+                        <div class="bg-yellow-50/50 p-5 rounded-xl border border-yellow-200 shadow-sm mb-6">
+                            <h4 class="text-sm font-bold text-yellow-900 mb-4 pb-2 border-b border-yellow-200"><i class="fa-solid fa-file-import text-yellow-600 mr-1"></i> นำเข้าตารางสอบจาก Excel (Bulk Import)</h4>
+                            
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                                <div>
+                                    <label class="block text-xs font-medium text-slate-600 mb-1">ปีการศึกษาของตารางที่นำเข้า <span class="text-rose-500">*</span></label>
+                                    <input type="text" id="import-sch-year" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-yellow-500 outline-none" placeholder="เช่น 2569">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-slate-600 mb-1">เทอม/ประเภทสอบ <span class="text-rose-500">*</span></label>
+                                    <select id="import-sch-term" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:ring-2 focus:ring-yellow-500 outline-none">
+                                        <option value="1 / กลางภาค">1 / กลางภาค</option>
+                                        <option value="1 / ปลายภาค">1 / ปลายภาค</option>
+                                        <option value="2 / กลางภาค">2 / กลางภาค</option>
+                                        <option value="2 / ปลายภาค">2 / ปลายภาค</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="bg-white p-3 rounded-lg mb-4 text-xs text-slate-600 border border-slate-200">
+                                <p class="font-bold text-blue-900 mb-1">รูปแบบคอลัมน์ใน Excel (ก็อปปี้มาวางได้เลย):</p>
+                                <p class="font-mono bg-slate-100 px-2 py-1 rounded inline-block shadow-inner border border-slate-200">กลุ่มสาระฯ | ระดับชั้น | รหัสวิชา | ชื่อวิชา | วันที่สอบ(YYYY-MM-DD) | เวลาสอบ</p>
+                                <p class="text-[10px] text-rose-500 mt-1">* รูปแบบวันที่ต้องเป็น ปี-เดือน-วัน เท่านั้น เช่น 2026-07-20</p>
+                            </div>
+                            <textarea id="import-sch-text" rows="5" class="w-full border border-slate-300 rounded-lg p-3 text-sm focus:ring-2 focus:ring-yellow-500 outline-none mb-3 font-mono" placeholder="วิทยาศาสตร์และเทคโนโลยี&#9;ม.4&#9;ว31101&#9;ฟิสิกส์&#9;2026-07-20&#9;08:30 - 10:00"></textarea>
+                            <div class="flex justify-end">
+                                <button onclick="handleImportSchedule()" class="px-6 py-2 bg-yellow-500 hover:bg-yellow-600 text-blue-900 rounded-lg text-sm font-bold shadow-sm transition flex items-center">
+                                    <i class="fa-solid fa-cloud-arrow-up mr-2"></i> นำเข้าข้อมูลตารางสอบ
+                                </button>
+                            </div>
+                        </div>
 
                         <div class="overflow-x-auto w-full border border-blue-100 rounded-xl bg-white">
                             <table class="w-full text-left text-sm text-slate-600 whitespace-nowrap md:whitespace-normal">
@@ -451,65 +504,14 @@
                 </div>
             </div>
 
-            <!-- VIEW: UPLOAD (Admin) - รองรับ 3 ไฟล์ -->
-            <div id="view-upload" class="space-y-6 fade-in hidden admin-only">
-                <div class="max-w-5xl mx-auto bg-white rounded-xl shadow-sm border border-blue-100 overflow-hidden">
-                    <div class="px-6 py-4 border-b border-blue-100 bg-blue-900 flex items-center justify-between">
-                        <div class="flex items-center space-x-3">
-                            <i class="fa-solid fa-cloud-arrow-up text-3xl text-yellow-400"></i>
-                            <div>
-                                <h3 class="font-bold text-white">อัปโหลดไฟล์เอกสารเข้าสู่ระบบ</h3>
-                                <p class="text-[10px] text-blue-200 font-mono mt-0.5">สามารถเลือกอัปโหลดได้สูงสุด 3 ประเภทไฟล์ในครั้งเดียว</p>
-                            </div>
-                        </div>
-                    </div>
-                    
-                    <form id="upload-form" onsubmit="handleUploadSubmit(event)" class="p-6 space-y-6">
-                        <div>
-                            <label class="block text-sm font-bold text-blue-900 mb-2">เลือกวิชาจากตารางสอบ <span class="text-rose-500">*</span></label>
-                            <select id="upload-exam-select" required class="w-full px-4 py-3 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 text-sm bg-slate-50 outline-none shadow-sm"><option value="">-- กรุณาเลือกวิชา --</option></select>
-                        </div>
-
-                        <div class="bg-blue-50/50 p-5 rounded-xl border border-blue-100">
-                            <h4 class="font-bold text-blue-900 mb-4 text-sm border-b border-blue-100 pb-2"><i class="fa-solid fa-file-circle-plus mr-1 text-blue-500"></i> เลือกไฟล์ที่ต้องการอัปโหลด (เลือกอย่างน้อย 1 ประเภท)</h4>
-                            
-                            <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
-                                <!-- File 1: Score PDF -->
-                                <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm hover:border-blue-300 transition group">
-                                    <label class="block text-xs font-bold text-slate-700 mb-2 flex items-center"><i class="fa-solid fa-file-pdf text-rose-500 mr-1.5 text-base"></i> 1. ไฟล์ผลคะแนน (PDF)</label>
-                                    <input type="file" id="upload-score-pdf" accept=".pdf" class="w-full text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-rose-50 file:text-rose-600 hover:file:bg-rose-100 cursor-pointer outline-none">
-                                </div>
-                                <!-- File 2: Score Excel -->
-                                <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm hover:border-blue-300 transition group">
-                                    <label class="block text-xs font-bold text-slate-700 mb-2 flex items-center"><i class="fa-solid fa-file-excel text-emerald-500 mr-1.5 text-base"></i> 2. ไฟล์ผลคะแนน (Excel)</label>
-                                    <input type="file" id="upload-score-excel" accept=".xlsx, .xls" class="w-full text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-emerald-50 file:text-emerald-600 hover:file:bg-emerald-100 cursor-pointer outline-none">
-                                </div>
-                                <!-- File 3: Analysis PDF -->
-                                <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm hover:border-blue-300 transition group">
-                                    <label class="block text-xs font-bold text-slate-700 mb-2 flex items-center"><i class="fa-solid fa-chart-pie text-purple-500 mr-1.5 text-base"></i> 3. ไฟล์วิเคราะห์ข้อสอบ (PDF)</label>
-                                    <input type="file" id="upload-analysis-pdf" accept=".pdf" class="w-full text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-purple-50 file:text-purple-600 hover:file:bg-purple-100 cursor-pointer outline-none">
-                                </div>
-                            </div>
-                            <p class="text-[11px] text-slate-500 mt-3 font-medium">* หากมีการอัปโหลดไฟล์ประเภทเดิมซ้ำ ระบบจะทำการเขียนทับไฟล์เก่าโดยอัตโนมัติ</p>
-                        </div>
-
-                        <div class="pt-4 border-t border-slate-100 flex justify-end">
-                            <button type="submit" class="w-full md:w-auto px-8 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-bold shadow-lg transition flex items-center justify-center">
-                                <i class="fa-solid fa-cloud-arrow-up mr-2 text-lg"></i> เริ่มอัปโหลดไฟล์
-                            </button>
-                        </div>
-                    </form>
-                </div>
-            </div>
-
             <!-- VIEW: APPROVE KEYS (Admin) -->
             <div id="view-approve-keys" class="space-y-6 fade-in hidden admin-only">
                 <div class="bg-white rounded-xl shadow-sm border border-blue-100 overflow-hidden">
                     <div class="px-6 py-4 border-b border-blue-100 bg-blue-50 flex items-center justify-between">
-                        <div class="flex items-center"><i class="fa-solid fa-clipboard-list text-blue-600 mr-2 text-lg"></i><h3 class="font-bold text-blue-900">ตรวจสอบและอนุมัติการส่งเฉลย</h3></div>
+                        <div class="flex items-center"><i class="fa-solid fa-clipboard-list text-blue-600 mr-2 text-lg"></i><h3 class="font-bold text-blue-900">ตรวจ/แก้ไข การส่งเฉลย</h3></div>
                     </div>
-                    <div class="p-6 bg-rose-50/50 border-b border-rose-100">
-                        <p class="text-sm text-rose-800 font-medium"><i class="fa-solid fa-circle-info mr-1"></i> สามารถตรวจสอบ กดแก้ไขจำนวนข้อ/คะแนน หรือลบข้อมูลการส่งวิชาที่ผิดพลาดได้ที่นี่</p>
+                    <div class="p-4 bg-rose-50/50 border-b border-rose-100">
+                        <p class="text-sm text-rose-800 font-medium"><i class="fa-solid fa-circle-info mr-1"></i> Admin สามารถตรวจสอบ อนุมัติ กดแก้ไขจำนวนข้อ/คะแนน หรือลบข้อมูลการส่งวิชาที่ผิดพลาดได้ที่นี่</p>
                     </div>
                     <div class="overflow-x-auto w-full">
                         <table class="w-full text-left text-sm text-slate-600 whitespace-nowrap md:whitespace-normal">
@@ -529,6 +531,53 @@
                 </div>
             </div>
 
+            <!-- VIEW: UPLOAD (Admin) -->
+            <div id="view-upload" class="space-y-6 fade-in hidden admin-only">
+                <div class="max-w-4xl mx-auto bg-white rounded-xl shadow-sm border border-blue-100 overflow-hidden">
+                    <div class="px-6 py-4 border-b border-blue-100 bg-blue-900 flex items-center justify-between">
+                        <div class="flex items-center space-x-3">
+                            <i class="fa-brands fa-google-drive text-3xl text-yellow-400"></i>
+                            <div>
+                                <h3 class="font-bold text-white">อัปโหลดไฟล์ผลสอบเข้าสู่ระบบ</h3>
+                                <p class="text-[10px] text-blue-200 font-mono mt-0.5">ระบบจะบันทึกลง Google Drive และจัดการเวอร์ชันให้อัตโนมัติ</p>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <form id="upload-form" onsubmit="handleUploadSubmit(event)" class="p-6 space-y-5">
+                        
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+                            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+                                <label class="block text-sm font-bold text-blue-900 mb-2">1. ค้นหาและเลือกวิชา <span class="text-rose-500">*</span></label>
+                                <input type="text" id="upload-search" onkeyup="setupUploadForm()" placeholder="ค้นหารหัส หรือ ชื่อวิชา..." class="w-full px-4 py-2 mb-3 border border-slate-300 rounded-lg text-sm bg-slate-50 outline-none focus:ring-2 focus:ring-blue-500 transition">
+                                <select id="upload-exam-select" required onchange="updateUploadPathPreview()" class="w-full px-4 py-3 border border-blue-200 rounded-xl focus:ring-2 focus:ring-blue-500 text-sm bg-blue-50 outline-none shadow-sm text-blue-900 font-medium">
+                                    <option value="">-- กรุณาเลือกวิชา --</option>
+                                </select>
+                            </div>
+                            
+                            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-center">
+                                <label class="block text-sm font-bold text-blue-900 mb-2">2. อัปโหลดไฟล์ (PDF, Excel) <span class="text-rose-500">*</span></label>
+                                <input type="file" id="upload-file" required class="w-full px-3 py-3 border border-slate-300 rounded-xl text-sm file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-bold file:bg-blue-100 file:text-blue-700 hover:file:bg-blue-200 cursor-pointer outline-none bg-slate-50 shadow-sm transition">
+                                <p class="text-[11px] text-slate-500 mt-3"><i class="fa-solid fa-info-circle mr-1 text-blue-500"></i> รองรับ PDF, Excel (*หากนามสกุลซ้ำ จะเขียนทับไฟล์เดิมในวิชานั้น)</p>
+                            </div>
+                        </div>
+                        
+                        <div class="pt-2">
+                            <p class="text-xs text-slate-500 mb-1 font-bold">โครงสร้างโฟลเดอร์ Google Drive (Preview):</p>
+                            <div class="w-full px-4 py-3 bg-blue-950 text-yellow-400 font-mono text-xs rounded-xl break-all shadow-inner border border-blue-800" id="upload-path-preview">
+                                /Drive/ผลการสอบ/...
+                            </div>
+                        </div>
+
+                        <div class="pt-5 border-t border-blue-50 flex justify-end">
+                            <button type="submit" class="w-full md:w-auto px-8 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-bold shadow-lg transition flex items-center justify-center">
+                                <i class="fa-solid fa-cloud-arrow-up mr-2 text-lg"></i> เริ่มอัปโหลดไฟล์
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
             <!-- VIEW: SCHEDULE -->
             <div id="view-schedule" class="space-y-6 fade-in hidden">
                 <div class="bg-white rounded-xl shadow-sm border border-blue-100 p-4 md:p-6">
@@ -536,7 +585,7 @@
                         <h3 class="text-lg font-bold text-blue-900"><i class="fa-solid fa-calendar-days text-blue-500 mr-2"></i> ตารางสอบทั้งหมด</h3>
                         <div class="flex flex-col sm:flex-row flex-wrap gap-2">
                             <select id="filter-year-sch" onchange="renderSchedule()" class="px-3 py-2 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none bg-white"><option value="all">ทุกปีการศึกษา</option></select>
-                            <select id="filter-term-sch" onchange="renderSchedule()" class="px-3 py-2 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none bg-white"><option value="all">ทุกภาคเรียน</option><option value="กลางภาค">กลางภาค</option><option value="ปลายภาค">ปลายภาค</option></select>
+                            <select id="filter-term-sch" onchange="renderSchedule()" class="px-3 py-2 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none bg-white"><option value="all">ทุกภาคเรียน</option></select>
                             <select id="filter-grade-sch" onchange="renderSchedule()" class="px-3 py-2 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none bg-white"><option value="all">ทุกระดับชั้น</option></select>
                             <input type="date" id="filter-date-sch" onchange="renderSchedule()" class="px-3 py-2 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none bg-white" title="กรองด้วยวันที่สอบ">
                             <input type="text" id="search-schedule" onkeyup="renderSchedule()" placeholder="ค้นหารหัส/ชื่อวิชา..." class="px-4 py-2 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none w-full sm:w-auto">
@@ -547,7 +596,7 @@
                             <thead class="bg-blue-50 text-blue-800 uppercase text-xs border-b border-blue-100">
                                 <tr>
                                     <th class="px-4 py-3 font-bold text-center w-12">ลำดับ</th>
-                                    <th class="px-4 py-3 font-bold">ปี/เทอม</th>
+                                    <th class="px-4 py-3 font-bold">ปี / เทอม</th>
                                     <th class="px-4 py-3 font-bold">วันเวลา</th>
                                     <th class="px-4 py-3 font-bold">รหัส - วิชา (ชั้น)</th>
                                     <th class="px-4 py-3 font-bold text-center teacher-only">การจัดการ</th>
@@ -567,20 +616,37 @@
                             <div class="p-2 bg-yellow-400 text-yellow-900 rounded-lg shadow-sm"><i class="fa-solid fa-key text-xl"></i></div>
                             <div>
                                 <h3 class="font-bold text-blue-900 text-lg">ส่งข้อมูลและยืนยันการส่งเฉลย</h3>
-                                <p class="text-xs text-blue-800/80 font-medium mt-0.5">รอแอดมินอนุมัติหลังจากส่งข้อมูล</p>
+                                <p class="text-xs text-blue-800/80 font-medium mt-0.5">ลงลายมือชื่อยืนยันว่าส่งเอกสารให้ห้องตรวจข้อสอบเรียบร้อยแล้ว</p>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="bg-rose-50 border-l-4 border-rose-500 p-4 m-6 mb-0 rounded-r-xl shadow-sm">
+                        <div class="flex">
+                            <div class="flex-shrink-0"><i class="fa-solid fa-triangle-exclamation text-rose-500 text-xl mt-0.5"></i></div>
+                            <div class="ml-3">
+                                <h3 class="text-sm font-bold text-rose-800">คำเตือนสำคัญ!</h3>
+                                <p class="text-xs text-rose-700 mt-1">การส่งข้อมูลเฉลยในระบบนี้ เป็นเพียงการลงบันทึกหลักฐานการส่ง <br><b class="text-rose-900">คุณต้องนำ "เอกสารเฉลยตัวจริง" มาส่งที่ห้องตรวจข้อสอบเท่านั้น</b></p>
                             </div>
                         </div>
                     </div>
                     <form id="key-form" onsubmit="handleKeySubmit(event)" class="p-6 space-y-6">
-                        <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-                            <div class="md:col-span-2">
-                                <label class="block text-sm font-bold text-blue-900 mb-1">เลือกวิชา <span class="text-rose-500">*</span></label>
-                                <select id="key-select" required class="w-full px-4 py-3 border border-slate-300 rounded-xl focus:ring-2 focus:ring-yellow-500 text-sm outline-none bg-white shadow-sm"></select>
+                        
+                        <div class="bg-blue-50 p-4 rounded-xl border border-blue-100 mb-2 flex flex-col md:flex-row gap-4 items-end">
+                            <div class="w-full md:w-1/3">
+                                <label class="block text-xs font-bold text-slate-600 mb-1"><i class="fa-regular fa-calendar-days mr-1"></i> กรองด้วยวันที่สอบ</label>
+                                <input type="date" id="key-filter-date" onchange="setupKeyForm()" class="w-full px-4 py-2 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-yellow-500 bg-white shadow-sm">
                             </div>
+                            <div class="w-full md:w-2/3">
+                                <label class="block text-sm font-bold text-blue-900 mb-1">เลือกวิชาที่ต้องการส่งเฉลย <span class="text-rose-500">*</span></label>
+                                <select id="key-select" required onchange="updateKeyPathPreview()" class="w-full px-4 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-yellow-500 text-sm outline-none bg-white shadow-sm font-medium text-blue-900"></select>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
                             <div><label class="block text-sm font-bold text-slate-700 mb-1">จำนวนข้อสอบ (ข้อ) <span class="text-rose-500">*</span></label><input type="number" id="key-questions" required class="w-full px-4 py-2 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-yellow-500" placeholder="เช่น 60"></div>
                             <div><label class="block text-sm font-bold text-slate-700 mb-1">คะแนนเต็ม (คะแนน) <span class="text-rose-500">*</span></label><input type="number" id="key-fullscore" required class="w-full px-4 py-2 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-yellow-500" placeholder="เช่น 30"></div>
                             <div><label class="block text-sm font-bold text-slate-700 mb-1">ชื่อผู้ส่ง <span class="text-rose-500">*</span></label><input type="text" id="key-sender" required class="w-full px-4 py-2 border border-slate-300 rounded-lg text-sm bg-blue-50 outline-none text-blue-900 font-medium" readonly></div>
-                            <div><label class="block text-sm font-bold text-slate-700 mb-1">เบอร์โทรศัพท์ <span class="text-rose-500">*</span></label><input type="tel" id="key-phone" required class="w-full px-4 py-2 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-yellow-500" placeholder="เบอร์ติดต่อ..."></div>
+                            <div><label class="block text-sm font-bold text-slate-700 mb-1">เบอร์โทรศัพท์ติดต่อ <span class="text-rose-500">*</span></label><input type="tel" id="key-phone" required class="w-full px-4 py-2 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-yellow-500" placeholder="เบอร์โทร..."></div>
                         </div>
                         <div class="bg-blue-50 p-4 rounded-xl border border-blue-100">
                             <div class="flex justify-between items-end mb-2">
@@ -591,29 +657,28 @@
                         </div>
                         <div class="flex justify-end pt-2">
                             <button type="submit" class="w-full md:w-auto px-8 py-3 bg-yellow-500 hover:bg-yellow-600 text-blue-900 rounded-xl font-bold shadow-lg transition flex items-center justify-center text-base">
-                                <i class="fa-solid fa-paper-plane mr-2"></i> ส่งข้อมูลรออนุมัติ
+                                <i class="fa-solid fa-paper-plane mr-2"></i> ยืนยันการส่งข้อมูลเฉลย
                             </button>
                         </div>
                     </form>
                 </div>
             </div>
 
-            <!-- VIEW: DOWNLOAD -->
+            <!-- VIEW: DOWNLOAD (Filtered by Dept for Teacher) -->
             <div id="view-download" class="space-y-6 fade-in hidden">
                 <div class="bg-white rounded-xl shadow-sm border border-blue-100 p-4 md:p-6 min-h-[70vh]">
                     <div class="flex flex-col lg:flex-row justify-between lg:items-center mb-8 gap-4 border-b border-blue-50 pb-4">
                         <div>
-                            <h3 class="text-2xl font-bold text-blue-900 flex items-center"><i class="fa-solid fa-cloud-arrow-down text-yellow-500 mr-3 text-3xl drop-shadow-sm"></i> ศูนย์ดาวน์โหลดไฟล์</h3>
+                            <h3 class="text-2xl font-bold text-blue-900 flex items-center"><i class="fa-solid fa-cloud-arrow-down text-yellow-500 mr-3 text-3xl drop-shadow-sm"></i> ศูนย์ดาวน์โหลดผลสอบ</h3>
                             <p id="download-dept-notice" class="text-sm text-slate-500 mt-1 font-medium"></p>
                         </div>
                         <div class="flex flex-col sm:flex-row gap-2">
                             <select id="filter-year-dl" onchange="renderFiles()" class="text-sm border-slate-200 border rounded-lg px-4 py-2.5 focus:ring-yellow-500 outline-none bg-slate-50 font-medium"><option value="all">ทุกปีการศึกษา</option></select>
-                            <select id="filter-term-dl" onchange="renderFiles()" class="text-sm border-slate-200 border rounded-lg px-4 py-2.5 focus:ring-yellow-500 outline-none bg-slate-50 font-medium"><option value="all">ทุกภาคเรียน</option><option value="กลางภาค">กลางภาค</option><option value="ปลายภาค">ปลายภาค</option></select>
+                            <select id="filter-term-dl" onchange="renderFiles()" class="text-sm border-slate-200 border rounded-lg px-4 py-2.5 focus:ring-yellow-500 outline-none bg-slate-50 font-medium"><option value="all">ทุกภาคเรียน</option></select>
                             <input type="text" id="search-file" onkeyup="renderFiles()" placeholder="ค้นหารหัส/ชื่อวิชา..." class="px-4 py-2.5 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-yellow-500 outline-none w-full sm:w-auto bg-slate-50">
                         </div>
                     </div>
-                    <!-- จัดกลุ่มไฟล์ตามวิชา เพื่อให้ดูง่ายขึ้นเมื่อมีหลายไฟล์ต่อวิชา -->
-                    <div class="space-y-6" id="file-container"></div>
+                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5" id="file-grid"></div>
                 </div>
             </div>
 
@@ -630,7 +695,7 @@
                     <div class="overflow-x-auto w-full p-0">
                         <table class="w-full text-left text-sm text-slate-600 whitespace-nowrap md:whitespace-normal">
                             <thead id="log-table-head" class="bg-white text-blue-800 uppercase text-xs border-b border-blue-100 shadow-sm"></thead>
-                            <tbody id="log-table-body" class="divide-y divide-slate-100 bg-white"></tbody>
+                            <tbody id="log-table-body" class="divide-y divide-blue-50 bg-white"></tbody>
                         </table>
                     </div>
                 </div>
@@ -642,13 +707,28 @@
                     <div class="flex flex-col md:flex-row justify-between md:items-center mb-6 gap-4 border-b border-blue-50 pb-4">
                         <div>
                             <h3 class="text-xl font-bold text-blue-900"><i class="fa-solid fa-clipboard-check text-blue-500 mr-2"></i> สรุปข้อมูลสำหรับห้องตรวจข้อสอบ</h3>
-                            <p class="text-sm text-slate-500 mt-1">แสดงเฉพาะข้อมูลที่ "อนุมัติแล้ว" เท่านั้น</p>
+                            <p class="text-sm text-slate-500 mt-1">ตรวจสอบสถานะการส่งเฉลย จำนวนข้อ และคะแนนเต็มของแต่ละวิชา</p>
                         </div>
                         <div class="flex flex-wrap gap-2">
                             <select id="filter-year-grad" onchange="renderGrading()" class="px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white outline-none focus:ring-2 focus:ring-blue-500"><option value="all">ทุกปีการศึกษา</option></select>
-                            <select id="filter-term-grad" onchange="renderGrading()" class="px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white outline-none focus:ring-2 focus:ring-blue-500"><option value="all">ทุกภาคเรียน</option><option value="กลางภาค">กลางภาค</option><option value="ปลายภาค">ปลายภาค</option></select>
+                            <select id="filter-term-grad" onchange="renderGrading()" class="px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white outline-none focus:ring-2 focus:ring-blue-500"><option value="all">ทุกภาคเรียน</option></select>
                             <input type="text" id="search-grading" onkeyup="renderGrading()" placeholder="ค้นหารหัส/ชื่อวิชา..." class="px-4 py-2 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none">
                         </div>
+                    </div>
+                    
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+                         <div class="bg-blue-50 rounded-xl p-4 border border-blue-100 text-center shadow-sm">
+                             <p class="text-sm text-slate-500 font-medium">รวมวิชาทั้งหมด</p>
+                             <p class="text-3xl font-bold text-blue-900 mt-1" id="grad-stat-total">0</p>
+                         </div>
+                         <div class="bg-emerald-50 rounded-xl p-4 border border-emerald-100 text-center shadow-sm">
+                             <p class="text-sm text-emerald-600 font-medium">อนุมัติแล้ว</p>
+                             <p class="text-3xl font-bold text-emerald-700 mt-1" id="grad-stat-submitted">0</p>
+                         </div>
+                         <div class="bg-rose-50 rounded-xl p-4 border border-rose-100 text-center shadow-sm">
+                             <p class="text-sm text-rose-500 font-medium">รอส่ง/รอตรวจ</p>
+                             <p class="text-3xl font-bold text-rose-600 mt-1" id="grad-stat-pending">0</p>
+                         </div>
                     </div>
 
                     <div class="overflow-x-auto w-full border border-blue-100 rounded-xl">
@@ -672,7 +752,7 @@
         </div>
     </main>
 
-    <!-- Signature Download Modal (ปรับแก้ Popup Blocker) -->
+    <!-- Signature Download Modal -->
     <div id="sig-modal" class="fixed inset-0 bg-blue-950 bg-opacity-70 z-50 hidden flex items-center justify-center p-4 backdrop-blur-sm">
         <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden transform transition-all flex flex-col max-h-[90vh]">
             <div class="px-6 py-5 bg-gradient-to-r from-yellow-400 to-yellow-500 border-b border-yellow-500 flex justify-between items-center shadow-sm shrink-0">
@@ -680,7 +760,6 @@
                 <button onclick="closeSigModal()" class="text-blue-900/50 hover:text-blue-900 bg-yellow-300/50 hover:bg-yellow-300 rounded-full w-8 h-8 flex items-center justify-center transition"><i class="fa-solid fa-xmark text-xl"></i></button>
             </div>
             
-            <!-- ส่วนลงลายเซ็น -->
             <div id="sig-input-area" class="flex flex-col min-h-0 overflow-hidden">
                 <div class="p-6 space-y-4 overflow-y-auto flex-1">
                     <div class="text-sm bg-blue-50 text-blue-900 p-4 rounded-xl border border-blue-100 shadow-inner">
@@ -707,7 +786,6 @@
                 </div>
             </div>
 
-            <!-- ส่วนปุ่มดาวน์โหลดจริง (ลดปัญหา Browser Block Popup) -->
             <div id="sig-success-area" class="hidden flex-col items-center justify-center p-8 text-center space-y-6">
                 <i class="fa-solid fa-circle-check text-6xl text-emerald-500 drop-shadow-sm"></i>
                 <div>
@@ -778,7 +856,6 @@
             const user = document.getElementById('login-username').value.trim().toLowerCase();
             const pass = document.getElementById('login-password').value.trim();
             
-            // แก้ไขปัญหาเปรียบเทียบ string ที่อาจมีช่องว่างหรือการพิมพ์เล็ก/ใหญ่จาก Google sheet
             const found = db.appUsers.find(u => 
                 String(u.username).trim().toLowerCase() === user && 
                 String(u.password).trim() === pass
@@ -787,7 +864,7 @@
             if(!found) return showToast("ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง!", "error");
             
             currentUser = found;
-            localStorage.setItem('examSysSession', JSON.stringify(found)); // บันทึก Session
+            localStorage.setItem('examSysSession', JSON.stringify(found));
             applyUserPermissions();
 
             document.getElementById('login-modal').classList.add('hidden', 'opacity-0');
@@ -798,7 +875,7 @@
 
         function logout() {
             currentUser = { name: '', role: '', username: '', dept: '' };
-            localStorage.removeItem('examSysSession'); // ลบ Session
+            localStorage.removeItem('examSysSession');
             document.getElementById('login-username').value = '';
             document.getElementById('login-password').value = '';
             document.getElementById('login-modal').classList.remove('hidden', 'opacity-0');
@@ -831,7 +908,7 @@
                 let rec = { ...currentUser, password: p1 };
                 await apiCall('updateRecord', { sheet: 'appUsers', id: currentUser.id, record: rec });
                 currentUser.password = p1;
-                localStorage.setItem('examSysSession', JSON.stringify(currentUser)); // อัปเดต Session
+                localStorage.setItem('examSysSession', JSON.stringify(currentUser));
                 const idx = db.appUsers.findIndex(u => u.id === currentUser.id);
                 if(idx > -1) db.appUsers[idx] = rec;
                 showToast("เปลี่ยนรหัสผ่านสำเร็จ!");
@@ -839,6 +916,9 @@
             } catch(err) {}
         }
 
+        /* ----------------------------------------------------
+           ส่วนบริหารจัดการ (Admin Functions)
+           ---------------------------------------------------- */
         function toggleDeptSelect() {
             const role = document.getElementById('add-t-role').value;
             document.getElementById('add-t-dept').disabled = (role === 'admin');
@@ -866,29 +946,38 @@
         async function handleImportTeachers() {
             const text = document.getElementById('import-teachers-text').value.trim();
             if(!text) return showToast("กรุณาใส่ข้อมูล", "error");
-            const lines = text.split('\n'); let count = 0;
+            
+            const lines = text.split(/\r?\n/); 
+            let count = 0;
+            
             showLoader();
             for(let line of lines) {
-                const parts = line.split(',');
+                if(!line.trim()) continue;
+                const parts = line.includes('\t') ? line.split('\t') : line.split(',');
+                
                 if(parts.length >= 3) {
                     const name = parts[0].trim();
                     const username = parts[1].trim();
                     const password = parts[2].trim();
                     const dept = (parts[3] || '').trim();
                     
-                    if(name && username && password && !db.appUsers.some(u => String(u.username).trim().toLowerCase() === username.toLowerCase())) {
-                        try {
-                            let r = await fetch(APP_SCRIPT_URL, { method: 'POST', body: JSON.stringify({ action: 'addRecord', data: { sheet: 'appUsers', record: { name, username, password, role: 'teacher', dept } } }) });
-                            let result = await r.json();
-                            if(result.status === 'success') { db.appUsers.push(result.data); count++; }
-                        } catch(e){}
+                    if(name && username && password) {
+                        const isDuplicate = db.appUsers.some(u => String(u.username).trim().toLowerCase() === username.toLowerCase());
+                        if(!isDuplicate) {
+                            try {
+                                let newRec = await apiCall('addRecord', { sheet: 'appUsers', record: { name, username, password, role: 'teacher', dept } });
+                                if(newRec) { db.appUsers.push(newRec); count++; }
+                            } catch(e) { console.error("Import Error:", e); }
+                        }
                     }
                 }
             }
             hideLoader();
             document.getElementById('import-teachers-text').value = '';
             renderUsers();
-            showToast(`นำเข้าสำเร็จ ${count} รายการ`);
+            
+            if (count > 0) showToast(`นำเข้าสำเร็จ ${count} รายการ`);
+            else showToast(`ไม่พบข้อมูลใหม่ หรือรูปแบบผิดพลาด`, "error");
         }
 
         function renderUsers() {
@@ -916,6 +1005,9 @@
             } catch(e) {}
         }
 
+        /* ----------------------------------------------------
+           จัดการกลุ่มสาระ และ ตารางสอบ
+           ---------------------------------------------------- */
         function renderDepartments() {
             const container = document.getElementById('dept-list-container');
             if(!container) return;
@@ -987,7 +1079,7 @@
             [...db.schedules].sort((a,b) => new Date(a.date) - new Date(b.date)).forEach((s, idx) => {
                 tbody.innerHTML += `<tr class="hover:bg-slate-50 border-b border-slate-100">
                     <td class="px-4 py-3 text-center font-bold text-slate-400">${idx + 1}</td>
-                    <td class="px-4 py-3 text-xs font-bold text-blue-800">${s.year}/${s.term}</td>
+                    <td class="px-4 py-3 text-xs font-bold text-blue-800">${s.year}<br>${s.term}</td>
                     <td class="px-4 py-3 text-xs text-slate-600">${s.date} <br> ${s.time}</td>
                     <td class="px-4 py-3 text-sm font-bold text-slate-800">${s.code} <span class="text-[10px] font-bold text-blue-600 bg-blue-100 px-1.5 py-0.5 rounded ml-1">${s.grade}</span><br><span class="font-normal text-xs text-slate-500">${s.name}</span></td>
                     <td class="px-4 py-3 text-xs text-slate-600">${s.dept}</td>
@@ -1009,20 +1101,20 @@
         function resetSettingForm() {
             currentEditingId = null;
             document.getElementById('setting-form').reset();
-            document.getElementById('form-title').innerHTML = '<i class="fa-solid fa-plus-circle text-blue-500 mr-1"></i> เพิ่มรายวิชาใหม่';
+            document.getElementById('form-title').innerHTML = '<i class="fa-solid fa-plus-circle text-blue-500 mr-1"></i> เพิ่มรายวิชาทีละ 1 รายการ';
         }
         
         async function handleSaveSchedule(e) {
             e.preventDefault();
             const data = {
-                year: document.getElementById('set-year').value,
+                year: document.getElementById('set-year').value.trim(),
                 term: document.getElementById('set-term').value,
                 dept: document.getElementById('set-dept').value,
-                grade: document.getElementById('set-grade').value,
-                code: document.getElementById('set-code').value,
-                name: document.getElementById('set-name').value,
+                grade: document.getElementById('set-grade').value.trim(),
+                code: document.getElementById('set-code').value.trim(),
+                name: document.getElementById('set-name').value.trim(),
                 date: document.getElementById('set-date').value,
-                time: document.getElementById('set-time').value
+                time: document.getElementById('set-time').value.trim()
             };
             try {
                 if (currentEditingId) { 
@@ -1040,6 +1132,44 @@
             } catch(err) {}
         }
 
+        async function handleImportSchedule() {
+            const year = document.getElementById('import-sch-year').value.trim();
+            const term = document.getElementById('import-sch-term').value;
+            const text = document.getElementById('import-sch-text').value.trim();
+            
+            if(!year || !text) return showToast("กรุณากรอกปีการศึกษาและข้อมูลที่ก็อปปี้มา", "error");
+
+            const lines = text.split(/\r?\n/);
+            let count = 0;
+            showLoader();
+            
+            for(let line of lines) {
+                if(!line.trim()) continue;
+                const parts = line.includes('\t') ? line.split('\t') : line.split(',');
+                
+                if(parts.length >= 6) {
+                    const dept = parts[0].trim();
+                    const grade = parts[1].trim();
+                    const code = parts[2].trim();
+                    const name = parts[3].trim();
+                    const date = parts[4].trim();
+                    const time = parts[5].trim();
+                    
+                    if(code && name && date) {
+                        try {
+                            const data = { year, term, dept, grade, code, name, date, time };
+                            let n = await apiCall('addRecord', { sheet: 'schedules', record: data });
+                            if(n) { db.schedules.push(n); count++; }
+                        } catch(e) { console.error("Import Sch Error:", e); }
+                    }
+                }
+            }
+            hideLoader();
+            document.getElementById('import-sch-text').value = '';
+            renderSettings();
+            showToast(`นำเข้าตารางสอบสำเร็จ ${count} รายการ`);
+        }
+
         async function deleteSchedule(id) { 
             try { 
                 await apiCall('deleteRecord', { sheet: 'schedules', id: id }); 
@@ -1048,7 +1178,9 @@
             } catch(e) {} 
         }
 
+        // อัปเดต Dropdown กรองข้อมูล 
         function updateFilterDropdowns() {
+            // ปีการศึกษา
             const years = [...new Set(db.schedules.map(s => String(s.year)))].filter(Boolean).sort().reverse();
             ['filter-year-dash', 'filter-year-sch', 'filter-year-dl', 'filter-year-grad'].forEach(id => {
                 const el = document.getElementById(id);
@@ -1056,9 +1188,27 @@
                     const cur = el.value;
                     el.innerHTML = '<option value="all">ทุกปีการศึกษา</option>';
                     years.forEach(y => el.innerHTML += `<option value="${y}">${y}</option>`);
-                    if(years.includes(cur)) el.value = cur; else el.value = years[0] || 'all';
+                    
+                    // แก้ไข: กำหนดให้ค่าเริ่มต้นเป็น 'all' (ทุกปีการศึกษา) เพื่อแสดงข้อมูลทั้งหมด
+                    if (cur === 'all' || years.includes(cur)) {
+                        el.value = cur;
+                    } else {
+                        el.value = 'all';
+                    }
                 }
             });
+            // ภาคเรียน/ประเภทสอบ
+            const terms = [...new Set(db.schedules.map(s => String(s.term)))].filter(Boolean).sort();
+            ['filter-term-dash', 'filter-term-sch', 'filter-term-dl', 'filter-term-grad'].forEach(id => {
+                const el = document.getElementById(id);
+                if(el) {
+                    const cur = el.value;
+                    el.innerHTML = '<option value="all">ทุกภาคเรียน/ประเภท</option>';
+                    terms.forEach(t => el.innerHTML += `<option value="${t}">${t}</option>`);
+                    if(terms.includes(cur)) el.value = cur;
+                }
+            });
+            // ระดับชั้น
             const filterGrade = document.getElementById('filter-grade');
             const filterGradeSch = document.getElementById('filter-grade-sch');
             const uniqueGrades = [...new Set(db.schedules.map(s => s.grade))].filter(Boolean).sort();
@@ -1069,7 +1219,6 @@
                 uniqueGrades.forEach(g => filterGrade.innerHTML += `<option value="${g}">${g}</option>`);
                 if(uniqueGrades.includes(currentGrade)) filterGrade.value = currentGrade;
             }
-
             if(filterGradeSch) {
                 const currentGradeSch = filterGradeSch.value;
                 filterGradeSch.innerHTML = '<option value="all">ทุกระดับชั้น</option>';
@@ -1078,9 +1227,12 @@
             }
         }
 
+        /* ----------------------------------------------------
+           ส่วนหน้าแสดงผลหลัก (Dashboard & Tables)
+           ---------------------------------------------------- */
         function renderDashboard() {
             document.getElementById('stat-total').textContent = db.schedules.length;
-            document.getElementById('stat-keys').textContent = db.keys.filter(k => k.status === 'approved').length; // นับเฉพาะอนุมัติ
+            document.getElementById('stat-keys').textContent = db.keys.filter(k => k.status === 'approved').length;
             document.getElementById('stat-files').textContent = db.files.length;
 
             const yFilter = document.getElementById('filter-year-dash').value;
@@ -1105,10 +1257,9 @@
                 if(keyData) {
                     if(keyData.status === 'approved') keyBadge = `<span class="px-2.5 py-1 bg-emerald-100 text-emerald-800 rounded border border-emerald-200 text-xs font-bold"><i class="fa-solid fa-check mr-1"></i>อนุมัติแล้ว</span>`;
                     else if(keyData.status === 'rejected') keyBadge = `<span class="px-2.5 py-1 bg-rose-100 text-rose-800 rounded border border-rose-200 text-xs font-bold"><i class="fa-solid fa-times mr-1"></i>ถูกปฏิเสธ</span>`;
-                    else keyBadge = `<span class="px-2.5 py-1 bg-yellow-100 text-yellow-800 rounded border border-yellow-200 text-xs font-bold"><i class="fa-solid fa-hourglass-half mr-1"></i>รออนุมัติ</span>`;
+                    else keyBadge = `<span class="px-2.5 py-1 bg-yellow-100 text-yellow-800 rounded border border-yellow-200 text-xs font-bold"><i class="fa-solid fa-hourglass-half mr-1"></i>รอตรวจ</span>`;
                 }
 
-                // นับไฟล์ที่มี
                 const subjectFiles = db.files.filter(f => f.scheduleId === s.id);
                 let fileBadge = '';
                 if(subjectFiles.length > 0) {
@@ -1124,19 +1275,60 @@
                 tbody.innerHTML += `<tr class="hover:bg-slate-50 border-b border-slate-100">
                     <td class="px-4 py-4 text-center font-bold text-slate-400">${idx + 1}</td>
                     <td class="px-6 py-4"><span class="font-bold text-blue-900 text-base">${s.code}</span><br><span class="text-xs text-slate-500 font-medium">${s.name}</span></td>
-                    <td class="px-6 py-4 text-center text-sm font-bold text-slate-600 bg-blue-50/30">${s.year}/${s.term}</td>
+                    <td class="px-6 py-4 text-center text-xs font-bold text-slate-600 bg-blue-50/30">${s.year}<br>${s.term}</td>
                     <td class="px-6 py-4 text-sm text-slate-600">${s.dept}<br><span class="text-blue-600 text-[10px] font-bold bg-blue-100 px-1.5 rounded inline-block mt-1">ชั้น ${s.grade}</span></td>
                     <td class="px-6 py-4 text-center">${keyBadge}</td><td class="px-6 py-4 text-center">${fileBadge}</td>
                 </tr>`;
             });
         }
 
-        // ----------------- ระบบอนุมัติและแก้ไขเฉลย (Admin) -----------------
+        function renderSchedule() {
+            const tbody = document.getElementById('schedule-table-body');
+            const search = document.getElementById('search-schedule').value.toLowerCase();
+            const yFilter = document.getElementById('filter-year-sch').value;
+            const tFilter = document.getElementById('filter-term-sch').value;
+            const gFilter = document.getElementById('filter-grade-sch')?.value;
+            const dFilter = document.getElementById('filter-date-sch')?.value;
+            tbody.innerHTML = '';
+            
+            let filtered = db.schedules.filter(s => s.code.toLowerCase().includes(search) || s.name.toLowerCase().includes(search));
+            if(yFilter !== 'all') filtered = filtered.filter(s => String(s.year) === String(yFilter));
+            if(tFilter !== 'all') filtered = filtered.filter(s => String(s.term) === String(tFilter));
+            if(gFilter && gFilter !== 'all') filtered = filtered.filter(s => s.grade === gFilter);
+            if(dFilter) filtered = filtered.filter(s => s.date === dFilter);
+
+            filtered.forEach((s, idx) => {
+                const keyData = db.keys.find(k => k.scheduleId === s.id);
+                let actionBtn = '';
+                
+                if (currentUser.role === 'teacher' || currentUser.role === 'admin') {
+                    if (keyData) {
+                        if(keyData.status === 'approved') actionBtn = `<span class="text-emerald-600 font-bold text-xs"><i class="fa-solid fa-check-circle"></i> ส่งและผ่านการอนุมัติแล้ว</span>`;
+                        else if(keyData.status === 'rejected') actionBtn = `<button onclick="goToSubmitKey('${s.id}')" class="px-3 py-1.5 bg-rose-100 text-rose-700 hover:bg-rose-200 rounded text-xs font-bold"><i class="fa-solid fa-rotate-right"></i> ส่งใหม่ (ถูกปฏิเสธ)</button>`;
+                        else actionBtn = `<span class="text-yellow-600 font-bold text-xs"><i class="fa-solid fa-hourglass-half"></i> รอ Admin ตรวจสอบ</span>`;
+                    } else {
+                        actionBtn = `<button onclick="goToSubmitKey('${s.id}')" class="px-4 py-2 bg-yellow-500 hover:bg-yellow-600 text-blue-900 rounded-lg text-xs font-bold shadow-sm transition whitespace-nowrap"><i class="fa-solid fa-paper-plane mr-1"></i> ส่งเฉลย</button>`;
+                    }
+                }
+                
+                tbody.innerHTML += `<tr class="hover:bg-slate-50 border-b border-slate-100">
+                    <td class="px-4 py-3 text-center font-bold text-slate-400">${idx + 1}</td>
+                    <td class="px-4 py-3 text-sm font-bold text-blue-800 bg-blue-50/50">${s.year}<br><span class="text-[10px] text-slate-500 font-normal">${s.term}</span></td>
+                    <td class="px-4 py-3 text-xs whitespace-nowrap font-medium text-slate-700"><i class="fa-regular fa-calendar text-blue-500 mr-1"></i>${s.date}<br><span class="text-slate-500">${s.time}</span></td>
+                    <td class="px-4 py-3"><span class="font-bold text-slate-800 text-base">${s.code}</span> <span class="text-xs bg-blue-100 text-blue-700 font-bold px-1.5 py-0.5 rounded">${s.grade}</span><br><span class="text-sm text-slate-600">${s.name}</span></td>
+                    <td class="px-4 py-3 text-center teacher-only">${actionBtn}</td>
+                </tr>`;
+            });
+            document.querySelectorAll('.teacher-only').forEach(el => el.classList.toggle('hidden', currentUser.role !== 'teacher' && currentUser.role !== 'admin'));
+        }
+
+        /* ----------------------------------------------------
+           ส่วน Admin: อนุมัติการส่งเฉลย
+           ---------------------------------------------------- */
         function renderApproveKeys() {
             const tbody = document.getElementById('approve-table-body');
             tbody.innerHTML = '';
             
-            // เรียงให้ pending ขึ้นก่อน
             let keys = [...db.keys].sort((a,b) => {
                 if(a.status === 'pending' && b.status !== 'pending') return -1;
                 if(a.status !== 'pending' && b.status === 'pending') return 1;
@@ -1145,16 +1337,14 @@
 
             keys.forEach((k, idx) => {
                 const s = db.schedules.find(x => x.id === k.scheduleId);
-                if(!s) return; // วิชาอาจถูกลบไปแล้ว
+                if(!s) return;
 
                 let statusBadge = '';
                 let actionBtn = '';
 
-                if(k.status === 'approved') {
-                    statusBadge = `<span class="px-2.5 py-1 bg-emerald-100 text-emerald-800 rounded border border-emerald-200 text-xs font-bold"><i class="fa-solid fa-check mr-1"></i>อนุมัติแล้ว</span>`;
-                } else if(k.status === 'rejected') {
-                    statusBadge = `<span class="px-2.5 py-1 bg-rose-100 text-rose-800 rounded border border-rose-200 text-xs font-bold"><i class="fa-solid fa-times mr-1"></i>ปฏิเสธ</span>`;
-                } else {
+                if(k.status === 'approved') statusBadge = `<span class="px-2.5 py-1 bg-emerald-100 text-emerald-800 rounded border border-emerald-200 text-xs font-bold"><i class="fa-solid fa-check mr-1"></i>อนุมัติแล้ว</span>`;
+                else if(k.status === 'rejected') statusBadge = `<span class="px-2.5 py-1 bg-rose-100 text-rose-800 rounded border border-rose-200 text-xs font-bold"><i class="fa-solid fa-times mr-1"></i>ปฏิเสธ</span>`;
+                else {
                     statusBadge = `<span class="px-2.5 py-1 bg-yellow-100 text-yellow-800 rounded border border-yellow-200 text-xs font-bold"><i class="fa-solid fa-hourglass-half mr-1"></i>รอตรวจสอบ</span>`;
                     actionBtn = `
                         <button onclick="handleApproveKey('${k.id}', 'approved')" class="px-2 py-1 bg-emerald-500 hover:bg-emerald-600 text-white rounded text-xs font-bold mr-1">อนุมัติ</button>
@@ -1209,92 +1399,57 @@
             try {
                 await apiCall('updateRecord', { sheet: 'keys', id: currentEditKeyId, record: { questions: q, fullscore: s } });
                 const idx = db.keys.findIndex(k => k.id === currentEditKeyId);
-                if(idx > -1) { 
-                    db.keys[idx].questions = q; 
-                    db.keys[idx].fullscore = s; 
-                }
-                renderApproveKeys(); 
-                renderGrading();
-                closeEditKeyModal();
+                if(idx > -1) { db.keys[idx].questions = q; db.keys[idx].fullscore = s; }
+                renderApproveKeys(); renderGrading(); closeEditKeyModal();
                 showToast('อัปเดตข้อมูลสำเร็จ');
             } catch(err) {}
         }
 
         async function deleteKeySubmission(id) {
-            if(!confirm('คุณแน่ใจหรือไม่ว่าต้องการ "ลบ" ข้อมูลการส่งเฉลยนี้?\n(หากลบแล้วครูจะต้องทำการส่งเฉลยเข้ามาใหม่)')) return;
+            if(!confirm('คุณแน่ใจหรือไม่ว่าต้องการ "ลบ" ข้อมูลนี้?\n(ครูจะต้องทำการส่งเฉลยเข้ามาใหม่)')) return;
             try {
                 await apiCall('deleteRecord', { sheet: 'keys', id: id });
                 db.keys = db.keys.filter(k => k.id !== id);
-                renderApproveKeys(); 
-                renderGrading(); 
-                renderSchedule();
-                updateNotificationBadges();
+                renderApproveKeys(); renderGrading(); renderSchedule(); updateNotificationBadges();
                 showToast('ลบข้อมูลการส่งเฉลยเรียบร้อย');
             } catch(e) {}
         }
 
-        function renderSchedule() {
-            const tbody = document.getElementById('schedule-table-body');
-            const search = document.getElementById('search-schedule').value.toLowerCase();
-            const yFilter = document.getElementById('filter-year-sch').value;
-            const tFilter = document.getElementById('filter-term-sch').value;
-            const gFilter = document.getElementById('filter-grade-sch')?.value;
-            const dFilter = document.getElementById('filter-date-sch')?.value;
-            tbody.innerHTML = '';
+        /* ----------------------------------------------------
+           การส่งเฉลยของครู
+           ---------------------------------------------------- */
+        function setupKeyForm() {
+            const sel = document.getElementById('key-select'); 
+            const filterDate = document.getElementById('key-filter-date').value;
+            sel.innerHTML = '<option value="">-- กรุณาเลือกวิชา --</option>';
             
-            let filtered = db.schedules.filter(s => s.code.toLowerCase().includes(search) || s.name.toLowerCase().includes(search));
-            if(yFilter !== 'all') filtered = filtered.filter(s => String(s.year) === String(yFilter));
-            if(tFilter !== 'all') filtered = filtered.filter(s => s.term === tFilter);
-            if(gFilter && gFilter !== 'all') filtered = filtered.filter(s => s.grade === gFilter);
-            if(dFilter) filtered = filtered.filter(s => s.date === dFilter);
+            const submittedScheduleIds = db.keys.filter(k => k.status !== 'rejected').map(k => k.scheduleId);
+            let availableSchedules = db.schedules.filter(s => !submittedScheduleIds.includes(s.id));
+            
+            if (filterDate) {
+                availableSchedules = availableSchedules.filter(s => s.date === filterDate);
+            }
+            
+            availableSchedules.forEach(s => sel.innerHTML += `<option value="${s.id}">[${s.date}] ${s.code} - ${s.name} (${s.grade})</option>`);
+            
+            if(availableSchedules.length === 0 && !filterDate) {
+                 sel.innerHTML = '<option value="">-- ส่งเฉลยครบทุกวิชาแล้ว --</option>';
+                 sel.disabled = true;
+            } else {
+                 sel.disabled = false;
+            }
 
-            filtered.forEach((s, idx) => {
-                const keyData = db.keys.find(k => k.scheduleId === s.id);
-                let actionBtn = '';
-                
-                if (currentUser.role === 'teacher' || currentUser.role === 'admin') {
-                    if (keyData) {
-                        if(keyData.status === 'approved') actionBtn = `<span class="text-emerald-600 font-bold text-xs"><i class="fa-solid fa-check-circle"></i> อนุมัติเฉลยแล้ว</span>`;
-                        else if(keyData.status === 'rejected') actionBtn = `<button onclick="goToSubmitKey('${s.id}')" class="px-3 py-1.5 bg-rose-100 text-rose-700 hover:bg-rose-200 rounded text-xs font-bold"><i class="fa-solid fa-rotate-right"></i> ส่งใหม่ (ถูกปฏิเสธ)</button>`;
-                        else actionBtn = `<span class="text-yellow-600 font-bold text-xs"><i class="fa-solid fa-hourglass-half"></i> รอ Admin ตรวจสอบ</span>`;
-                    } else {
-                        actionBtn = `<button onclick="goToSubmitKey('${s.id}')" class="px-4 py-2 bg-yellow-500 hover:bg-yellow-600 text-blue-900 rounded-lg text-xs font-bold shadow-sm transition whitespace-nowrap"><i class="fa-solid fa-paper-plane mr-1"></i> ส่งเฉลย</button>`;
-                    }
-                }
-                
-                tbody.innerHTML += `<tr class="hover:bg-slate-50 border-b border-slate-100">
-                    <td class="px-4 py-3 text-center font-bold text-slate-400">${idx + 1}</td>
-                    <td class="px-4 py-3 text-sm font-bold text-blue-800 bg-blue-50/50">${s.year}<br><span class="text-xs text-slate-500 font-normal">${s.term}</span></td>
-                    <td class="px-4 py-3 text-xs whitespace-nowrap font-medium text-slate-700"><i class="fa-regular fa-calendar text-blue-500 mr-1"></i>${s.date}<br><span class="text-slate-500">${s.time}</span></td>
-                    <td class="px-4 py-3"><span class="font-bold text-slate-800 text-base">${s.code}</span> <span class="text-xs bg-blue-100 text-blue-700 font-bold px-1.5 py-0.5 rounded">${s.grade}</span><br><span class="text-sm text-slate-600">${s.name}</span></td>
-                    <td class="px-4 py-3 text-center teacher-only">${actionBtn}</td>
-                </tr>`;
-            });
-            document.querySelectorAll('.teacher-only').forEach(el => el.classList.toggle('hidden', currentUser.role !== 'teacher' && currentUser.role !== 'admin'));
+            document.getElementById('key-sender').value = currentUser.name; 
+            setTimeout(resizeKeyCanvas, 100); 
         }
 
         function goToSubmitKey(sid) {
             switchView('submit-key');
             setTimeout(() => { 
                 const sel = document.getElementById('key-select'); 
-                if(sel) sel.value = sid; 
+                if(sel) { sel.value = sid; } 
                 window.scrollTo(0,0); 
             }, 50);
-        }
-
-        function setupKeyForm() {
-            const sel = document.getElementById('key-select'); 
-            sel.innerHTML = '<option value="">-- กรุณาเลือกวิชา --</option>';
-            
-            // แสดงเฉพาะวิชาที่ยังไม่ได้ส่ง หรือ ถูกปฏิเสธ
-            const availableSchedules = db.schedules.filter(s => {
-                const k = db.keys.find(x => x.scheduleId === s.id);
-                return !k || k.status === 'rejected';
-            });
-            
-            availableSchedules.forEach(s => sel.innerHTML += `<option value="${s.id}">[${s.year}/${s.term}] ${s.code} - ${s.name} (${s.grade})</option>`);
-            document.getElementById('key-sender').value = currentUser.name; 
-            setTimeout(resizeKeyCanvas, 100); 
         }
 
         async function handleKeySubmit(e) {
@@ -1312,92 +1467,108 @@
                 scheduleId: s.id, code: s.code, name: s.name, year: s.year, term: s.term, 
                 sender: currentUser.name, phone, questions, fullscore, 
                 signature: kCanvas.toDataURL(), timestamp: new Date().toLocaleString('th-TH'),
-                status: 'pending' // ส่งไปเป็นรออนุมัติ
+                status: 'pending'
             };
             
             try {
                 let res = await apiCall('submitKey', data);
-                
-                // ถ้ายืนยันซ้ำที่เคยโดน reject ให้ลบอันเก่าออก (หน้าเว็บ)
                 const existingIdx = db.keys.findIndex(x => x.scheduleId === s.id);
                 if(existingIdx > -1) db.keys[existingIdx] = res;
                 else db.keys.push(res);
                 
                 document.getElementById('key-form').reset(); 
                 clearKeySignature(); 
-                document.getElementById('key-sender').value = currentUser.name; 
+                setupKeyForm(); // อัปเดตรายการใหม่
                 showToast(`ส่งข้อมูลเรียบร้อย กรุณารอแอดมินตรวจสอบ`, 'success', 5000);
             } catch(err) {}
         }
 
+        /* ----------------------------------------------------
+           ส่วน Admin: อัปโหลดไฟล์ (แก้ไขเพิ่ม Search Box)
+           ---------------------------------------------------- */
         function setupUploadForm() {
             const sel = document.getElementById('upload-exam-select');
+            const search = document.getElementById('upload-search').value.toLowerCase();
             sel.innerHTML = '<option value="">-- กรุณาเลือกวิชา --</option>';
-            db.schedules.forEach(s => sel.innerHTML += `<option value="${s.id}">[${s.year}/${s.term}] ${s.code} - ${s.name} (${s.grade})</option>`);
+            
+            let filtered = db.schedules;
+            if(search) filtered = filtered.filter(s => s.code.toLowerCase().includes(search) || s.name.toLowerCase().includes(search));
+            
+            filtered.forEach(s => sel.innerHTML += `<option value="${s.id}">[${s.year} - ${s.term}] ${s.code} - ${s.name} (${s.grade})</option>`);
+            updateUploadPathPreview();
+        }
+
+        function updateUploadPathPreview() {
+            const id = document.getElementById('upload-exam-select').value; 
+            const preview = document.getElementById('upload-path-preview');
+            if(!id) { preview.textContent = "/Drive/ผลการสอบ/..."; return; }
+            const s = db.schedules.find(x => x.id === id);
+            preview.innerHTML = `บันทึกไฟล์ลง Google Drive:<br><span class="text-white">/ผลการสอบ/ปีการศึกษา ${s.year}/${s.term}/${s.code}_${s.name}</span>`;
         }
 
         async function handleUploadSubmit(e) {
             e.preventDefault();
             const sid = document.getElementById('upload-exam-select').value; 
-            if(!sid) return showToast("กรุณาเลือกวิชา", "error");
-
-            const fPdf = document.getElementById('upload-score-pdf').files[0];
-            const fExc = document.getElementById('upload-score-excel').files[0];
-            const fAna = document.getElementById('upload-analysis-pdf').files[0];
-
-            if(!fPdf && !fExc && !fAna) return showToast("กรุณาเลือกไฟล์อย่างน้อย 1 ประเภท", "error");
-
+            const fileInput = document.getElementById('upload-file');
+            if(!sid || !fileInput.files[0]) return;
             const s = db.schedules.find(x => x.id === sid); 
-            const uploadQueue = [];
-
-            if(fPdf) uploadQueue.push({ file: fPdf, type: 'SCORE_PDF', label: 'ไฟล์ผลคะแนน (PDF)' });
-            if(fExc) uploadQueue.push({ file: fExc, type: 'SCORE_EXCEL', label: 'ไฟล์ผลคะแนน (Excel)' });
-            if(fAna) uploadQueue.push({ file: fAna, type: 'ANALYSIS_PDF', label: 'ไฟล์วิเคราะห์ข้อสอบ (PDF)' });
-
-            showLoader();
-            let successCount = 0;
-
-            try {
-                for (let item of uploadQueue) {
-                    const base64Str = await toBase64(item.file);
-                    const data = { 
-                        scheduleId: s.id, code: s.code, name: s.name, year: s.year, term: s.term, dept: s.dept, 
-                        fileName: item.file.name, size: (item.file.size / 1024 / 1024).toFixed(2) + ' MB', 
-                        fileType: item.type, typeLabel: item.label,
-                        uploadedBy: currentUser.name, uploadDate: new Date().toLocaleString('th-TH'),
-                        fileBase64: base64Str, mimeType: item.file.type || 'application/octet-stream'
-                    };
-                    
+            const file = fileInput.files[0];
+            
+            const reader = new FileReader();
+            reader.onload = async function(event) {
+                const base64Str = event.target.result;
+                const ext = file.name.split('.').pop().toLowerCase();
+                let typeKey = 'UNKNOWN'; let label = 'เอกสารแนบ';
+                
+                if (ext === 'pdf') {
+                    if(file.name.includes('วิเคราะห์')) { typeKey = 'ANALYSIS_PDF'; label = 'ไฟล์วิเคราะห์ข้อสอบ'; }
+                    else { typeKey = 'SCORE_PDF'; label = 'ไฟล์ผลคะแนน (PDF)'; }
+                }
+                else if (['xls', 'xlsx'].includes(ext)) { typeKey = 'SCORE_EXCEL'; label = 'ไฟล์ผลคะแนน (Excel)'; }
+                
+                const data = { 
+                    scheduleId: s.id, code: s.code, name: s.name, year: s.year, term: s.term, dept: s.dept, 
+                    fileName: file.name, size: (file.size / 1024 / 1024).toFixed(2) + ' MB', 
+                    fileType: typeKey, typeLabel: label,
+                    uploadedBy: currentUser.name, uploadDate: new Date().toLocaleString('th-TH'),
+                    fileBase64: base64Str, mimeType: file.type || 'application/octet-stream'
+                };
+                
+                showLoader();
+                try { 
                     let res = await apiCall('uploadFile', data);
                     if(res) {
-                        const existingIdx = db.files.findIndex(f => f.scheduleId === s.id && f.fileType === item.type);
+                        const existingIdx = db.files.findIndex(f => f.scheduleId === s.id && f.fileType === typeKey);
                         if(existingIdx > -1) db.files[existingIdx] = res; 
                         else db.files.push(res);
-                        successCount++;
                     }
+                    document.getElementById('upload-form').reset(); 
+                    document.getElementById('upload-search').value = '';
+                    setupUploadForm(); 
+                    showToast(`อัปโหลดสำเร็จ!`); 
+                } catch(err) {
+                    showToast("เกิดข้อผิดพลาดในการอัปโหลด", "error");
+                } finally {
+                    hideLoader();
                 }
-                
-                document.getElementById('upload-form').reset(); 
-                showToast(`อัปโหลดสำเร็จ ${successCount} ไฟล์!`); 
-            } catch(err) {
-                showToast("พบปัญหาบางไฟล์ กรุณาลองใหม่", "error");
-            } finally {
-                hideLoader();
-            }
+            };
+            reader.readAsDataURL(file);
         }
 
-        // ----------------- หน้าดาวน์โหลด (จัดกลุ่มตามวิชา) -----------------
+        /* ----------------------------------------------------
+           ดาวน์โหลดและเซ็นชื่อรับไฟล์
+           ---------------------------------------------------- */
         function renderFiles() {
-            const container = document.getElementById('file-container');
+            const grid = document.getElementById('file-grid');
             const notice = document.getElementById('download-dept-notice');
             const search = document.getElementById('search-file').value.toLowerCase();
             const yFilter = document.getElementById('filter-year-dl').value;
             const tFilter = document.getElementById('filter-term-dl').value;
-            container.innerHTML = '';
+            grid.innerHTML = '';
 
             let filtered = db.files.filter(f => f.code.toLowerCase().includes(search) || f.name.toLowerCase().includes(search));
             if(yFilter !== 'all') filtered = filtered.filter(f => String(f.year) === String(yFilter));
-            if(tFilter !== 'all') filtered = filtered.filter(f => f.term === tFilter);
+            if(tFilter !== 'all') filtered = filtered.filter(f => String(f.term) === String(tFilter));
             
             if(currentUser.role === 'teacher') {
                 if (currentUser.dept) {
@@ -1405,25 +1576,18 @@
                     notice.innerHTML = `<i class="fa-solid fa-filter text-blue-400"></i> แสดงผลเฉพาะกลุ่มสาระฯ <b>${currentUser.dept}</b>`;
                 } else {
                     filtered = []; 
-                    notice.innerHTML = `<span class="text-rose-500"><i class="fa-solid fa-triangle-exclamation"></i> บัญชีของคุณยังไม่มีการระบุกลุ่มสาระฯ</span>`;
+                    notice.innerHTML = `<span class="text-rose-500"><i class="fa-solid fa-triangle-exclamation"></i> บัญชีของคุณยังไม่มีกลุ่มสาระฯ กรุณาติดต่อ Admin</span>`;
                 }
             } else {
-                notice.innerHTML = `<i class="fa-solid fa-unlock text-emerald-500"></i> Admin: มองเห็นไฟล์ทั้งหมดทุกกลุ่มสาระฯ`;
+                notice.innerHTML = `<i class="fa-solid fa-unlock text-emerald-500"></i> Admin: มองเห็นไฟล์ทั้งหมด`;
             }
 
-            if(filtered.length === 0) {
-                container.innerHTML = `<div class="text-center py-12 text-slate-400 bg-slate-50 rounded-2xl border border-slate-100 font-medium"><i class="fa-solid fa-folder-open text-4xl mb-3 text-slate-300 block"></i>ยังไม่มีไฟล์ผลสอบในระบบที่ท่านสามารถเข้าถึงได้</div>`;
-                return;
-            }
-
-            // จัดกลุ่มไฟล์ตามรหัสวิชา (scheduleId)
             const groupedFiles = {};
             filtered.forEach(f => {
                 if(!groupedFiles[f.scheduleId]) groupedFiles[f.scheduleId] = { info: f, files: [] };
                 groupedFiles[f.scheduleId].files.push(f);
             });
 
-            // สร้าง UI แยกเป็นกล่องรายวิชา
             for(let sid in groupedFiles) {
                 const group = groupedFiles[sid];
                 const info = group.info;
@@ -1437,27 +1601,26 @@
                     
                     fileButtons += `<button onclick="openSigModal('${f.id}')" class="flex-1 min-w-[200px] py-3 px-4 bg-white border border-slate-200 hover:border-blue-400 hover:shadow-md rounded-xl text-left transition-all flex items-center group/btn">
                         <i class="fa-solid ${icon} ${color} text-2xl mr-3 group-hover/btn:scale-110 transition-transform"></i>
-                        <div>
-                            <div class="text-[11px] font-bold text-slate-500 mb-0.5">${f.typeLabel || 'เอกสารแนบ'}</div>
-                            <div class="text-sm font-bold text-blue-900 truncate">${f.fileName}</div>
+                        <div class="overflow-hidden">
+                            <div class="text-[11px] font-bold text-slate-500 mb-0.5 whitespace-nowrap overflow-hidden text-ellipsis">${f.typeLabel || 'เอกสารแนบ'}</div>
+                            <div class="text-sm font-bold text-blue-900 whitespace-nowrap overflow-hidden text-ellipsis">${f.fileName}</div>
                         </div>
                     </button>`;
                 });
 
-                container.innerHTML += `
-                    <div class="bg-blue-50/30 border border-blue-100 rounded-2xl p-5 hover:border-blue-300 transition-all">
-                        <div class="flex flex-col md:flex-row justify-between md:items-center mb-4 gap-2">
-                            <div>
-                                <h4 class="font-bold text-blue-900 text-lg leading-snug">${info.code} ${info.name}</h4>
-                                <p class="text-xs text-slate-500 font-medium mt-1">ปีการศึกษา ${info.year} / ${info.term} • ${info.dept}</p>
-                            </div>
+                grid.innerHTML += `
+                    <div class="bg-blue-50/30 border border-blue-100 rounded-2xl p-5 hover:border-blue-300 transition-all col-span-full xl:col-span-1">
+                        <div class="mb-4">
+                            <h4 class="font-bold text-blue-900 text-lg leading-snug">${info.code} <span class="text-base">${info.name}</span></h4>
+                            <p class="text-xs text-slate-500 font-medium mt-1">ปี ${info.year} • ${info.term}</p>
                         </div>
-                        <div class="flex flex-wrap gap-3">
+                        <div class="flex flex-col gap-3">
                             ${fileButtons}
                         </div>
                     </div>
                 `;
             }
+            if(filtered.length === 0) grid.innerHTML = `<div class="col-span-full text-center py-12 text-slate-400 bg-slate-50 rounded-2xl border border-slate-100 font-medium"><i class="fa-solid fa-folder-open text-4xl mb-3 text-slate-300 block"></i>ยังไม่มีไฟล์ผลสอบ</div>`;
         }
 
         function openSigModal(fid) {
@@ -1465,7 +1628,6 @@
             document.getElementById('modal-filename').innerHTML = `${currentDlFile.code} ${currentDlFile.name} <br><span class="text-slate-500 text-xs font-normal">(${currentDlFile.typeLabel})</span>`;
             document.getElementById('dl-recipient').value = currentUser.name;
             
-            // รีเซ็ตหน้าต่าง Modal ให้กลับเป็นส่วนกรอกลายเซ็น
             document.getElementById('sig-input-area').classList.remove('hidden');
             document.getElementById('sig-input-area').classList.add('flex');
             document.getElementById('sig-success-area').classList.add('hidden');
@@ -1489,21 +1651,21 @@
                 recipient: currentUser.name, signature: dCanvas.toDataURL(), timestamp: new Date().toLocaleString('th-TH') 
             };
             try {
-                // บันทึกประวัติ
                 let res = await apiCall('submitDownload', data);
                 if(res) db.downloads.push(res);
                 
-                // สลับ UI ใน Modal ไปเป็นปุ่ม Download สีเขียว (แก้ปัญหา Browser Block Pop-up)
                 document.getElementById('sig-input-area').classList.add('hidden');
                 document.getElementById('sig-input-area').classList.remove('flex');
                 document.getElementById('sig-success-area').classList.remove('hidden');
                 document.getElementById('sig-success-area').classList.add('flex');
                 
                 document.getElementById('actual-download-btn').href = f.drivePath;
-                
             } catch(err) {}
         }
 
+        /* ----------------------------------------------------
+           สรุปรายงาน (Logs & Grading)
+           ---------------------------------------------------- */
         function renderLogs() {
             const type = document.getElementById('log-type').value; 
             const head = document.getElementById('log-table-head'); 
@@ -1547,19 +1709,24 @@
             
             let filtered = db.schedules.filter(s => s.code.toLowerCase().includes(search) || s.name.toLowerCase().includes(search));
             if(yFilter !== 'all') filtered = filtered.filter(s => String(s.year) === String(yFilter));
-            if(tFilter !== 'all') filtered = filtered.filter(s => s.term === tFilter);
+            if(tFilter !== 'all') filtered = filtered.filter(s => String(s.term) === String(tFilter));
+
+            let submittedCount = 0;
+            let pendingCount = 0;
 
             filtered.forEach((s, idx) => {
-                const keyInfo = db.keys.find(k => k.scheduleId === s.id && k.status === 'approved'); // กรองเอาเฉพาะที่อนุมัติแล้ว
+                const keyInfo = db.keys.find(k => k.scheduleId === s.id && k.status === 'approved'); 
                 
                 let statusBadge, qText, sText, senderText;
                 
                 if (keyInfo) {
+                    submittedCount++;
                     statusBadge = `<span class="px-2.5 py-1 bg-emerald-100 text-emerald-800 rounded border border-emerald-200 text-xs font-bold"><i class="fa-solid fa-check mr-1"></i>ส่งแล้ว</span>`;
                     qText = `<span class="font-bold text-blue-900">${keyInfo.questions}</span>`;
                     sText = `<span class="font-bold text-blue-900">${keyInfo.fullscore}</span>`;
                     senderText = `<div class="font-bold text-slate-700 text-sm">${keyInfo.sender}</div><div class="text-[10px] text-slate-400 mt-0.5">${keyInfo.timestamp.split(' ')[0]}</div>`;
                 } else {
+                    pendingCount++;
                     const rawKey = db.keys.find(k => k.scheduleId === s.id);
                     if(rawKey && rawKey.status === 'pending') {
                         statusBadge = `<span class="px-2.5 py-1 bg-yellow-100 text-yellow-700 rounded border border-yellow-200 text-xs font-medium"><i class="fa-solid fa-hourglass-half mr-1"></i>รออนุมัติ</span>`;
@@ -1580,6 +1747,10 @@
                     <td class="px-4 py-3">${senderText}</td>
                 </tr>`;
             });
+            
+            document.getElementById('grad-stat-total').textContent = filtered.length;
+            document.getElementById('grad-stat-submitted').textContent = submittedCount;
+            document.getElementById('grad-stat-pending').textContent = pendingCount;
         }
 
         // Canvas Signature Logic
