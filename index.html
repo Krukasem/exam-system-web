@@ -1537,7 +1537,11 @@
             let filtered = db.schedules;
             if(search) filtered = filtered.filter(s => s.code.toLowerCase().includes(search) || s.name.toLowerCase().includes(search));
             
-            filtered.forEach(s => sel.innerHTML += `<option value="${s.id}">[${s.year} - ${s.term}] ${s.code} - ${s.name} (${s.grade})</option>`);
+            filtered.forEach(s => {
+                const validKey = db.keys.find(k => k.scheduleId === s.id && k.status !== 'rejected');
+                const statusText = validKey ? "" : " ❌ [ยังไม่ส่งเฉลย]";
+                sel.innerHTML += `<option value="${s.id}">[${s.year} - ${s.term}] ${s.code} - ${s.name} (${s.grade})${statusText}</option>`;
+            });
             updateUploadPathPreview();
         }
 
@@ -1546,6 +1550,13 @@
             const preview = document.getElementById('upload-path-preview');
             if(!id) { preview.textContent = "/Drive/ผลการสอบ/..."; return; }
             const s = db.schedules.find(x => x.id === id);
+            
+            const validKey = db.keys.find(k => k.scheduleId === id && k.status !== 'rejected');
+            if(!validKey) {
+                preview.innerHTML = `<span class="text-rose-400 font-bold"><i class="fa-solid fa-triangle-exclamation"></i> ล็อคการอัปโหลด: วิชานี้ยังไม่ได้ส่งเฉลยเข้าระบบ</span>`;
+                return;
+            }
+
             preview.innerHTML = `บันทึกไฟล์ลง Google Drive:<br><span class="text-white">/ผลการสอบ/ปีการศึกษา ${s.year}/${s.term}/${s.code}_${s.name}</span>`;
         }
 
@@ -1563,6 +1574,11 @@
             e.preventDefault();
             const sid = document.getElementById('upload-exam-select').value; 
             if(!sid) return showToast("กรุณาเลือกวิชา", "error");
+
+            const validKey = db.keys.find(k => k.scheduleId === sid && k.status !== 'rejected');
+            if(!validKey) {
+                return showToast("ไม่สามารถอัปโหลดได้ เนื่องจากวิชานี้ยังไม่ได้ส่งเฉลยในระบบ!", "error");
+            }
 
             const fScorePdf = document.getElementById('upload-score-pdf').files[0];
             const fScoreExcel = document.getElementById('upload-score-excel').files[0];
