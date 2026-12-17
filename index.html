@@ -92,7 +92,8 @@
             db.departments = [{id:'d1', name: 'วิทยาศาสตร์และเทคโนโลยี'}, {id:'d2', name: 'คณิตศาสตร์'}];
             db.schedules = [
                 {id:'s1', year:'2569', term:'1 / กลางภาค', dept:'วิทยาศาสตร์และเทคโนโลยี', grade:'ม.4', code:'ว31101', name:'ฟิสิกส์ 1', examSet:'ปกติ', date:'2026-07-20', time:'08:30 - 10:00'},
-                {id:'s2', year:'2569', term:'1 / กลางภาค', dept:'คณิตศาสตร์', grade:'ม.4', code:'ค31101', name:'คณิตศาสตร์ 1', examSet:'ห้อง EP', date:'2026-07-20', time:'10:30 - 12:00'}
+                {id:'s2', year:'2569', term:'1 / กลางภาค', dept:'คณิตศาสตร์', grade:'ม.4', code:'ค31101', name:'คณิตศาสตร์ 1', examSet:'ห้อง EP', date:'2026-07-20', time:'10:30 - 12:00'},
+                {id:'s3', year:'2568', term:'2 / ปลายภาค', dept:'วิทยาศาสตร์และเทคโนโลยี', grade:'ม.5', code:'ว32101', name:'เคมี 3', examSet:'ปกติ', date:'2026-02-20', time:'08:30 - 10:00'}
             ];
             db.keys = [];
             db.files = [];
@@ -398,6 +399,15 @@
                             <button onclick="handleImportSchedule()" class="px-5 py-2 bg-yellow-500 hover:bg-yellow-600 text-blue-900 rounded-lg text-sm font-bold"><i class="fa-solid fa-cloud-arrow-up mr-1"></i> นำเข้าตารางสอบ</button>
                         </div>
 
+                        <!-- ตัวกรองตารางสอบในหน้าตั้งค่า -->
+                        <div class="flex flex-wrap gap-2 items-center bg-slate-50 p-3 rounded-xl border border-slate-200">
+                            <span class="text-xs font-bold text-slate-600 mr-1"><i class="fa-solid fa-filter mr-1"></i> กรองตารางสอบ:</span>
+                            <select id="filter-year-set" onchange="renderSettingsTable()" class="px-2.5 py-1.5 border rounded-lg text-xs bg-white"><option value="all">ทุกปีการศึกษา</option></select>
+                            <select id="filter-term-set" onchange="renderSettingsTable()" class="px-2.5 py-1.5 border rounded-lg text-xs bg-white"><option value="all">ทุกภาคเรียน/รอบ</option></select>
+                            <select id="filter-dept-set" onchange="renderSettingsTable()" class="px-2.5 py-1.5 border rounded-lg text-xs bg-white"><option value="all">ทุกกลุ่มสาระฯ</option></select>
+                            <input type="text" id="search-settings" onkeyup="renderSettingsTable()" placeholder="ค้นหารหัส/ชื่อวิชา..." class="px-3 py-1.5 border rounded-lg text-xs bg-white flex-1 min-w-[150px]">
+                        </div>
+
                         <div class="overflow-x-auto border rounded-xl">
                             <table class="w-full text-left text-sm text-slate-600">
                                 <thead class="bg-blue-50 text-blue-800 uppercase text-xs">
@@ -453,6 +463,7 @@
                         <div class="flex flex-wrap gap-2">
                             <select id="filter-year-sch" onchange="renderSchedule()" class="px-3 py-1.5 border rounded-lg text-xs bg-white"><option value="all">ทุกปีการศึกษา</option></select>
                             <select id="filter-term-sch" onchange="renderSchedule()" class="px-3 py-1.5 border rounded-lg text-xs bg-white"><option value="all">ทุกภาคเรียน/รอบ</option></select>
+                            <select id="filter-dept-sch" onchange="renderSchedule()" class="px-3 py-1.5 border rounded-lg text-xs bg-white"><option value="all">ทุกกลุ่มสาระฯ</option></select>
                             <select id="filter-grade-sch" onchange="renderSchedule()" class="px-3 py-1.5 border rounded-lg text-xs bg-white"><option value="all">ทุกระดับชั้น</option></select>
                             <input type="date" id="filter-date-sch" onchange="renderSchedule()" class="px-3 py-1.5 border rounded-lg text-xs bg-white">
                             <input type="text" id="search-schedule" onkeyup="renderSchedule()" placeholder="ค้นหารหัส/ชื่อวิชา..." class="px-3 py-1.5 border rounded-lg text-xs bg-white">
@@ -515,13 +526,19 @@
                 </div>
             </div>
 
-            <!-- VIEW: UPLOAD (3 Files + Progress Bar) -->
+            <!-- VIEW: UPLOAD (3 Files + Progress Bar + Active Term Checkbox) -->
             <div id="view-upload" class="space-y-6 fade-in hidden admin-only">
                 <div class="max-w-4xl mx-auto bg-white rounded-xl shadow-sm border overflow-hidden">
                     <div class="px-6 py-4 bg-blue-900 text-white font-bold">อัปโหลดไฟล์ผลสอบ (3 ประเภท)</div>
                     <form id="upload-form" onsubmit="handleUploadSubmit(event)" class="p-6 space-y-5">
                         <div>
-                            <label class="block text-sm font-bold text-blue-900 mb-2">1. ค้นหาและเลือกวิชา *</label>
+                            <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 mb-2">
+                                <label class="block text-sm font-bold text-blue-900">1. ค้นหาและเลือกวิชา *</label>
+                                <label class="inline-flex items-center text-xs font-medium text-slate-600 cursor-pointer bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-200 transition">
+                                    <input type="checkbox" id="upload-show-all-terms" onchange="setupUploadForm()" class="mr-2 rounded text-blue-600 focus:ring-blue-500">
+                                    แสดงวิชาจากรอบสอบอื่นย้อนหลัง
+                                </label>
+                            </div>
                             <input type="text" id="upload-search" onkeyup="setupUploadForm()" placeholder="พิมพ์รหัสหรือชื่อวิชา..." class="w-full px-4 py-2 mb-2 border rounded-lg text-sm bg-slate-50">
                             <select id="upload-exam-select" required onchange="updateUploadPathPreview()" class="w-full px-4 py-3 border border-blue-200 rounded-xl text-sm bg-blue-50 font-medium"></select>
                         </div>
@@ -577,6 +594,7 @@
                         <div class="flex flex-wrap gap-2">
                             <select id="filter-year-grad" onchange="renderGrading()" class="px-3 py-1.5 border rounded-lg text-xs bg-white"><option value="all">ทุกปีการศึกษา</option></select>
                             <select id="filter-term-grad" onchange="renderGrading()" class="px-3 py-1.5 border rounded-lg text-xs bg-white"><option value="all">ทุกภาคเรียน/รอบ</option></select>
+                            <input type="date" id="filter-date-grad" onchange="renderGrading()" class="px-3 py-1.5 border rounded-lg text-xs bg-white" title="กรองด้วยวันที่สอบ">
                             <input type="text" id="search-grading" onkeyup="renderGrading()" placeholder="ค้นหาวิชา..." class="px-3 py-1.5 border rounded-lg text-xs">
                             <button onclick="exportGradingCSV()" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold"><i class="fa-solid fa-file-excel mr-1"></i> Export CSV</button>
                         </div>
@@ -674,7 +692,6 @@
             setTimeout(() => t.classList.add('translate-y-32', 'opacity-0'), duration);
         }
 
-        // Login via Backend (Secure)
         async function handleLogin(e) {
             e.preventDefault();
             const username = document.getElementById('login-username').value.trim();
@@ -738,7 +755,6 @@
             } catch(err) {}
         }
 
-        // Settings: Active Term
         async function handleSaveActiveTerm(e) {
             e.preventDefault();
             const activeYear = document.getElementById('active-year-input').value.trim();
@@ -756,6 +772,7 @@
 
         function renderSettings() {
             renderDepartments();
+            updateFilterDropdowns();
             if(db.settings) {
                 document.getElementById('active-year-input').value = db.settings.activeYear || '';
                 const parts = normalizeTermStr(db.settings.activeTerm).split(' / ');
@@ -764,9 +781,26 @@
                     document.getElementById('active-round-input').value = parts[1];
                 }
             }
+            renderSettingsTable();
+        }
+
+        function renderSettingsTable() {
             const tbody = document.getElementById('settings-schedule-body');
+            if (!tbody) return;
+            const y = document.getElementById('filter-year-set')?.value || 'all';
+            const t = document.getElementById('filter-term-set')?.value || 'all';
+            const d = document.getElementById('filter-dept-set')?.value || 'all';
+            const search = (document.getElementById('search-settings')?.value || '').toLowerCase();
+
             tbody.innerHTML = '';
-            [...db.schedules].sort((a,b) => new Date(normalizeDateStr(a.date)) - new Date(normalizeDateStr(b.date))).forEach((s, idx) => {
+            const filtered = [...db.schedules].filter(s =>
+                (y === 'all' || String(s.year) === y) &&
+                (t === 'all' || normalizeTermStr(s.term) === t) &&
+                (d === 'all' || s.dept === d) &&
+                (!search || s.code.toLowerCase().includes(search) || s.name.toLowerCase().includes(search))
+            ).sort((a,b) => new Date(normalizeDateStr(a.date)) - new Date(normalizeDateStr(b.date)));
+
+            filtered.forEach((s, idx) => {
                 const setBadge = s.examSet ? `<span class="text-[10px] bg-yellow-100 text-yellow-800 px-1.5 rounded ml-1">${s.examSet}</span>` : '';
                 tbody.innerHTML += `<tr class="hover:bg-slate-50 border-b">
                     <td class="px-4 py-3 text-center font-bold text-slate-400">${idx + 1}</td>
@@ -777,6 +811,7 @@
                     <td class="px-4 py-3 text-center whitespace-nowrap"><button onclick="editSchedule('${s.id}')" class="p-1.5 text-yellow-600"><i class="fa-solid fa-pen"></i></button><button onclick="deleteSchedule('${s.id}')" class="p-1.5 text-rose-500"><i class="fa-solid fa-trash"></i></button></td>
                 </tr>`;
             });
+            if(filtered.length === 0) tbody.innerHTML = '<tr><td colspan="6" class="text-center py-8 text-slate-400">ไม่พบรายวิชาที่ตรงกับเงื่อนไข</td></tr>';
         }
 
         function editSchedule(id) {
@@ -822,7 +857,7 @@
                     if(n) db.schedules.push(n);
                     showToast("เพิ่มตารางสอบแล้ว");
                 }
-                resetSettingForm(); renderSettings(); updateFilterDropdowns();
+                resetSettingForm(); renderSettings();
             } catch(err) {}
         }
 
@@ -848,7 +883,7 @@
                 }
             }
             hideLoader(); document.getElementById('import-sch-text').value = '';
-            renderSettings(); updateFilterDropdowns();
+            renderSettings();
             showToast(`นำเข้าตารางสอบสำเร็จ ${count} รายการ`);
         }
 
@@ -857,7 +892,6 @@
             try { await apiCall('deleteRecord', { sheet: 'schedules', id }); db.schedules = db.schedules.filter(x=>x.id!==id); renderSettings(); } catch(e) {}
         }
 
-        // Departments & Users
         function renderDepartments() {
             const container = document.getElementById('dept-list-container'); if(!container) return; container.innerHTML = '';
             db.departments.forEach(d => {
@@ -865,16 +899,25 @@
             });
             updateDeptDropdowns();
         }
+
         function updateDeptDropdowns() {
-            ['filter-dept', 'set-dept', 'add-t-dept', 'key-filter-dept'].forEach(id => {
+            ['filter-dept', 'filter-dept-sch', 'filter-dept-set', 'set-dept', 'add-t-dept', 'key-filter-dept'].forEach(id => {
                 const el = document.getElementById(id); if(!el) return;
                 const cur = el.value;
-                el.innerHTML = (id === 'filter-dept' || id === 'key-filter-dept') ? '<option value="all">ทุกกลุ่มสาระฯ</option>' : '';
+                const isFilter = (id === 'filter-dept' || id === 'filter-dept-sch' || id === 'filter-dept-set' || id === 'key-filter-dept');
+                el.innerHTML = isFilter ? '<option value="all">ทุกกลุ่มสาระฯ</option>' : '';
                 if (id === 'add-t-dept') el.innerHTML = '<option value="">-- ไม่ระบุ --</option>';
                 db.departments.forEach(d => el.innerHTML += `<option value="${d.name}">${d.name}</option>`);
-                if(cur && (cur === 'all' || db.departments.find(d => d.name === cur))) el.value = cur;
+
+                if (cur && (cur === 'all' || db.departments.find(d => d.name === cur))) {
+                    el.value = cur;
+                } else if (currentUser.role === 'teacher' && currentUser.dept && isFilter && el.dataset.deptInit !== '1') {
+                    el.value = currentUser.dept;
+                    el.dataset.deptInit = '1';
+                }
             });
         }
+
         async function handleSaveDept(e) {
             e.preventDefault(); const name = document.getElementById('set-dept-name').value.trim(); if(!name) return;
             try { let n = await apiCall('addRecord', { sheet: 'departments', record: {name} }); if(n) db.departments.push(n); resetDeptForm(); renderDepartments(); } catch(err) {}
@@ -916,19 +959,18 @@
         }
         async function deleteUser(id) { try { await apiCall('deleteRecord', { sheet: 'appUsers', id }); db.appUsers = db.appUsers.filter(x => x.id !== id); renderUsers(); } catch(e) {} }
 
-        // Filters (Default to Active Term)
         function updateFilterDropdowns() {
             const years = [...new Set(db.schedules.map(s => String(s.year)))].filter(Boolean).sort().reverse();
             const terms = [...new Set(db.schedules.map(s => normalizeTermStr(s.term)))].filter(Boolean).sort();
             const grades = [...new Set(db.schedules.map(s => s.grade))].filter(Boolean).sort();
 
-            ['filter-year-dash', 'filter-year-sch', 'filter-year-dl', 'filter-year-grad'].forEach(id => {
+            ['filter-year-dash', 'filter-year-sch', 'filter-year-dl', 'filter-year-grad', 'filter-year-set'].forEach(id => {
                 const el = document.getElementById(id); if(!el) return;
                 el.innerHTML = '<option value="all">ทุกปีการศึกษา</option>';
                 years.forEach(y => el.innerHTML += `<option value="${y}">${y}</option>`);
                 el.value = years.includes(String(db.settings.activeYear)) ? String(db.settings.activeYear) : 'all';
             });
-            ['filter-term-dash', 'filter-term-sch', 'filter-term-dl', 'filter-term-grad'].forEach(id => {
+            ['filter-term-dash', 'filter-term-sch', 'filter-term-dl', 'filter-term-grad', 'filter-term-set'].forEach(id => {
                 const el = document.getElementById(id); if(!el) return;
                 el.innerHTML = '<option value="all">ทุกภาคเรียน/รอบ</option>';
                 terms.forEach(t => el.innerHTML += `<option value="${t}">${t}</option>`);
@@ -942,9 +984,9 @@
                 grades.forEach(g => el.innerHTML += `<option value="${g}">${g}</option>`);
                 if(grades.includes(cur)) el.value = cur;
             });
+            updateDeptDropdowns();
         }
 
-        // Dashboard
         function getFilteredDashboardData() {
             const y = document.getElementById('filter-year-dash').value;
             const t = document.getElementById('filter-term-dash').value;
@@ -991,12 +1033,12 @@
             });
         }
 
-        // Schedule
         function renderSchedule() {
             const tbody = document.getElementById('schedule-table-body'); tbody.innerHTML = '';
             const search = document.getElementById('search-schedule').value.toLowerCase();
             const y = document.getElementById('filter-year-sch').value;
             const t = document.getElementById('filter-term-sch').value;
+            const d = document.getElementById('filter-dept-sch')?.value || 'all';
             const g = document.getElementById('filter-grade-sch').value;
             const dt = document.getElementById('filter-date-sch').value;
 
@@ -1004,6 +1046,7 @@
                 (s.code.toLowerCase().includes(search) || s.name.toLowerCase().includes(search)) &&
                 (y === 'all' || String(s.year) === y) &&
                 (t === 'all' || normalizeTermStr(s.term) === t) &&
+                (d === 'all' || s.dept === d) &&
                 (g === 'all' || s.grade === g) &&
                 (!dt || normalizeDateStr(s.date) === dt)
             );
@@ -1024,7 +1067,6 @@
             });
         }
 
-        // Submit Key (Default filter to teacher's dept)
         function setupKeyForm() {
             const deptFilterEl = document.getElementById('key-filter-dept');
             if (currentUser.role === 'teacher' && currentUser.dept && deptFilterEl.dataset.init !== '1') {
@@ -1078,7 +1120,6 @@
             } catch(err) {}
         }
 
-        // Approve Keys
         function renderApproveKeys() {
             const tbody = document.getElementById('approve-table-body'); tbody.innerHTML = '';
             [...db.keys].sort((a,b) => (a.status === 'pending' ? -1 : 1)).forEach((k, idx) => {
@@ -1114,12 +1155,19 @@
             try { await apiCall('deleteRecord', { sheet: 'keys', id }); db.keys = db.keys.filter(k => k.id !== id); renderApproveKeys(); updateNotificationBadges(); showToast("ลบแล้ว"); } catch(e) {}
         }
 
-        // Upload (3 Files + Progress Bar)
         function setupUploadForm() {
             const sel = document.getElementById('upload-exam-select');
             const search = document.getElementById('upload-search').value.toLowerCase();
+            const showAll = document.getElementById('upload-show-all-terms')?.checked || false;
+            const activeYear = String(db.settings?.activeYear || '');
+            const activeTerm = normalizeTermStr(db.settings?.activeTerm || '');
+
             sel.innerHTML = '<option value="">-- กรุณาเลือกวิชา --</option>';
-            db.schedules.filter(s => !search || s.code.toLowerCase().includes(search) || s.name.toLowerCase().includes(search)).forEach(s => {
+            db.schedules.filter(s => {
+                const matchSearch = !search || s.code.toLowerCase().includes(search) || s.name.toLowerCase().includes(search);
+                const matchTerm = showAll || (String(s.year) === activeYear && normalizeTermStr(s.term) === activeTerm);
+                return matchSearch && matchTerm;
+            }).forEach(s => {
                 const ok = db.keys.some(k => k.scheduleId === s.id && k.status !== 'rejected');
                 sel.innerHTML += `<option value="${s.id}">[${s.year} - ${s.term}] ${s.code} - ${s.name} (${s.grade})${ok ? '' : ' ❌ [ยังไม่ส่งเฉลย]'}</option>`;
             });
@@ -1170,7 +1218,6 @@
             showToast("อัปโหลดไฟล์เสร็จสิ้น");
         }
 
-        // Download
         function renderFiles() {
             const grid = document.getElementById('file-grid'), notice = document.getElementById('download-dept-notice');
             const search = document.getElementById('search-file').value.toLowerCase();
@@ -1214,7 +1261,6 @@
             } catch(err) {}
         }
 
-        // Logs & Grading
         function renderLogs() {
             const type = document.getElementById('log-type').value;
             const head = document.getElementById('log-table-head'), tbody = document.getElementById('log-table-body'); tbody.innerHTML = '';
@@ -1229,8 +1275,15 @@
 
         function getFilteredGradingData() {
             const search = document.getElementById('search-grading').value.toLowerCase();
-            const y = document.getElementById('filter-year-grad').value, t = document.getElementById('filter-term-grad').value;
-            return db.schedules.filter(s => (s.code.toLowerCase().includes(search)||s.name.toLowerCase().includes(search)) && (y==='all'||String(s.year)===y) && (t==='all'||normalizeTermStr(s.term)===t));
+            const y = document.getElementById('filter-year-grad').value;
+            const t = document.getElementById('filter-term-grad').value;
+            const dt = document.getElementById('filter-date-grad')?.value || '';
+            return db.schedules.filter(s =>
+                (s.code.toLowerCase().includes(search)||s.name.toLowerCase().includes(search)) &&
+                (y==='all'||String(s.year)===y) &&
+                (t==='all'||normalizeTermStr(s.term)===t) &&
+                (!dt || normalizeDateStr(s.date) === dt)
+            );
         }
 
         function renderGrading() {
@@ -1248,7 +1301,6 @@
             document.getElementById('grad-stat-pending').textContent = pending;
         }
 
-        // Export CSV Helper (รองรับภาษาไทยใน Excel ด้วย UTF-8 BOM)
         function downloadCSV(filename, rows) {
             const csv = "\uFEFF" + rows.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
             const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -1273,7 +1325,6 @@
             downloadCSV('grading_report.csv', rows);
         }
 
-        // Canvas Signature
         const dCanvas = document.getElementById('dl-canvas'), dCtx = dCanvas.getContext('2d'); let dIsDrawing = false, dHasSig = false;
         function resizeDlCanvas() { const r = dCanvas.getBoundingClientRect(); dCanvas.width = r.width; dCanvas.height = r.height; dCtx.lineWidth = 2.5; dCtx.lineCap = 'round'; dCtx.strokeStyle = '#1e3a8a'; }
         dCanvas.addEventListener('mousedown', e => { dIsDrawing = true; dHasSig = true; const r = dCanvas.getBoundingClientRect(); dCtx.beginPath(); dCtx.moveTo(e.clientX-r.left, e.clientY-r.top); });
